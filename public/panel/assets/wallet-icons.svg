@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none">
+  <defs>
+    <!-- Ledger: rounded square, L-shaped mark -->
+    <symbol id="wi-ledger" viewBox="0 0 48 48">
+      <rect width="48" height="48" rx="10" fill="#FFFFFF"/>
+      <g fill="#142533">
+        <rect x="18" y="8" width="5" height="32" rx="1"/>
+        <rect x="8" y="18" width="32" height="5" rx="1"/>
+      </g>
+    </symbol>
+    <!-- Trezor: shield outline -->
+    <symbol id="wi-trezor" viewBox="0 0 48 48">
+      <rect width="48" height="48" rx="10" fill="#FFFFFF"/>
+      <path d="M24 10l12 4v9c0 8-5 13.5-12 16-7-2.5-12-8-12-16v-9l12-4z"
+        fill="none" stroke="#142533" stroke-width="3" stroke-linejoin="round"/>
+    </symbol>
+    <!-- SafePal: orbit dot -->
+    <symbol id="wi-safepal" viewBox="0 0 48 48">
+      <rect width="48" height="48" rx="10" fill="#FFFFFF"/>
+      <circle cx="24" cy="24" r="7" fill="#142533"/>
+      <ellipse cx="24" cy="24" rx="15" ry="6" fill="none" stroke="#142533"
+        stroke-width="2.5" transform="rotate(-25 24 24)"/>
+    </symbol>
+    <!-- Keystone: QR tile -->
+    <symbol id="wi-keystone" viewBox="0 0 48 48">
+      <rect width="48" height="48" rx="10" fill="#FFFFFF"/>
+      <g fill="#142533">
+        <rect x="12" y="12" width="9" height="9" rx="1"/>
+        <rect x="27" y="12" width="9" height="9" rx="1"/>
+        <rect x="12" y="27" width="9" height="9" rx="1"/>
+        <rect x="27" y="27" width="3" height="3"/>
+        <rect x="33" y="27" width="3" height="3"/>
+        <rect x="27" y="33" width="3" height="3"/>
+        <rect x="33" y="33" width="3" height="3"/>
+      </g>
+    </symbol>
+    <!-- CoolWallet: rounded card -->
+    <symbol id="wi-coolwallet" viewBox="0 0 48 48">
+      <rect width="48" height="48" rx="10" fill="#FFFFFF"/>
+      <rect x="10" y="15" width="28" height="18" rx="4" fill="none"
+        stroke="#142533" stroke-width="3"/>
+      <rect x="10" y="21" width="28" height="6" fill="#142533"/>
+    </symbol>
+    <!-- BitBox: box-mark -->
+    <symbol id="wi-bitbox" viewBox="0 0 48 48">
+      <rect width="48" height="48" rx="10" fill="#FFFFFF"/>
+      <path d="M14 24l10-10 10 10-10 10z" fill="none" stroke="#142533"
+        stroke-width="3" stroke-linejoin="round"/>
+      <circle cx="24" cy="24" r="3" fill="#142533"/>
+    </symbol>
+    <!-- Cypherock: split key shards -->
+    <symbol id="wi-cypherock" viewBox="0 0 48 48">
+      <rect width="48" height="48" rx="10" fill="#FFFFFF"/>
+      <g fill="#142533">
+        <path d="M24 12l5 5-5 5-5-5z"/>
+        <path d="M13 24l5 5-5 5-5-5z" transform="translate(0 -2)"/>
+        <path d="M35 24l5 5-5 5-5-5z" transform="translate(-1 -2)"/>
+        <path d="M24 31l5 5-5 5-5-5z" opacity=".4"/>
+      </g>
+    </symbol>
+    <!-- Ellipal: air-gappedQR -->
+    <symbol id="wi-ellipal" viewBox="0 0 48 48">
+      <rect width="48" height="48" rx="10" fill="#FFFFFF"/>
+      <g fill="#142533">
+        <rect x="13" y="13" width="8" height="8" rx="1"/>
+        <rect x="27" y="13" width="8" height="8" rx="1"/>
+        <rect x="13" y="27" width="8" height="8" rx="1"/>
+        <circle cx="31" cy="31" r="4"/>
+      </g>
+    </symbol>
+    <!-- NGRAVE: zero glyph -->
+    <symbol id="wi-ngrave" viewBox="0 0 48 48">
+      <rect width="48" height="48" rx="10" fill="#FFFFFF"/>
+      <ellipse cx="24" cy="24" rx="9" ry="12" fill="none" stroke="#142533"
+        stroke-width="3.5"/>
+    </symbol>
+    <!-- OneKey: key hole mark -->
+    <symbol id="wi-onekey" viewBox="0 0 48 48">
+      <rect width="48" height="48" rx="10" fill="#FFFFFF"/>
+      <circle cx="19" cy="19" r="7" fill="none" stroke="#142533" stroke-width="3"/>
+      <path d="M24 24l12 12m-4-2l3 3m-6-6l3 3" stroke="#142533" stroke-width="3"
+        stroke-linecap="round"/>
+    </symbol>
+  </defs>
+</svg>

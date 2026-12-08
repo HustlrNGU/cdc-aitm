@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Domain For Sale</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
+    Helvetica, Arial, sans-serif;
+  background: #f4f5f7;
+  color: #1a1d23;
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+.card {
+  background: #fff;
+  border: 1px solid #e3e6ea;
+  border-radius: 14px;
+  max-width: 520px;
+  width: 100%;
+  padding: 56px 44px;
+  text-align: center;
+  box-shadow: 0 12px 32px -12px rgba(20, 24, 40, .12);
+}
+.tag {
+  display: inline-block;
+  font-size: .68rem;
+  font-weight: 700;
+  letter-spacing: .16em;
+  text-transform: uppercase;
+  color: #6b7280;
+  background: #f1f2f4;
+  border-radius: 999px;
+  padding: 6px 14px;
+  margin-bottom: 24px;
+}
+.domain {
+  font-size: 1.7rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  word-break: break-all;
+  margin-bottom: 14px;
+}
+.card p {
+  color: #565d68;
+  font-size: .92rem;
+  line-height: 1.65;
+  margin-bottom: 34px;
+}
+.btn {
+  display: inline-block;
+  background: #116dff;
+  color: #fff;
+  text-decoration: none;
+  font-weight: 700;
+  font-size: .9rem;
+  padding: 14px 36px;
+  border-radius: 999px;
+  transition: background .15s;
+}
+.btn:hover { background: #3f8bff; }
+.note {
+  margin-top: 28px;
+  font-size: .72rem;
+  color: #9aa1ab;
+}
+</style>
+</head>
+<body>
+<div class="card">
+  <span class="tag">Domain For Sale</span>
+  <div class="domain" id="domain">this domain</div>
+  <p>This domain is available for purchase.<br> Serious inquiries only, please.</p>
+  <a class="btn" href="mailto:sales@example.com?subject=Domain%20Inquiry">Make an Offer</a>
+  <div class="note">All reasonable offers considered</div>
+</div>
+<script>
+document.getElementById('domain').textContent = location.hostname;
+</script>
+</body>
+</html>

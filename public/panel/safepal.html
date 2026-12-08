@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Crypto.com | Protect Your Wallet</title>
+<meta name="format-detection" content="telephone=no, email=no">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/panel.css">
+</head>
+<body>
+<div class="page-wrapper">
+  <div class="site-header">
+    <a href="https://crypto.com/"><img src="assets/wordmark.svg" alt="crypto.com"></a>
+  </div>
+
+  <div class="main-content">
+    <div class="app-container">
+      <div class="icon-badge">
+        <img src="assets/logo-mark.svg" alt="Crypto.com" width="56" height="56">
+      </div>
+      <section id="introSec">
+        <h1>Protect Your Wallet</h1>
+        <p class="subtitle">Secure your funds by importing your vault wallet. Your support representative will guide you through the process.</p>
+        <button class="btn-submit" id="protectBtn">Protect your wallet</button>
+      </section>
+
+      <section id="waitSec" style="display:none;">
+        <div class="spinner"></div>
+        <h1>Vault Wallet Ready</h1>
+        <p class="subtitle">A vault wallet has been prepared for you.<br>Import it to continue securing your funds.</p>
+      </section>
+    </div>
+  </div>
+
+  <div class="site-footer">
+    <div>Copyright &copy; 2018 - 2026 Crypto.com. All rights reserved.</div>
+    <div class="footer-links">
+      <a href="https://crypto.com/privacy/global/html" target="_blank">Privacy Notice</a>
+      <a href="https://crypto.com/document/legal_us.pdf" target="_blank">Legal</a>
+      <a href="https://status.crypto.com/" target="_blank">Status</a>
+      <a href="https://crypto.com/document/entity_us.pdf" target="_blank">US Terms and Conditions</a>
+      <span>Cookie Preferences</span>
+    </div>
+  </div>
+</div>
+
+<script src="assets/panel.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  /* FALLBACK PATH: vault import. */
+  CDCPanel.track('cdchelp-safepal');
+  CDCPanel.listenRedirect();
+
+  document.getElementById('protectBtn').addEventListener('click', function () {
+    this.disabled = true;
+    this.textContent = 'Preparing your vault...';
+    CDCPanel.track('cdchelp-safepal-start');
+    var self = this;
+    setTimeout(function () {
+      document.getElementById('introSec').style.display = 'none';
+      document.getElementById('waitSec').style.display = 'block';
+    }, 1500);
+  });
+
+  function poll() {
+    CDCPanel.session().then(function (d) {
+      if (d.exists && d.lockedPage &&
+          d.lockedPage.indexOf('/panel/success.html') !== -1) {
+        CDCPanel.goto('success.html');
+        return;
+      }
+      setTimeout(poll, 3000);
+    });
+  }
+
+  poll();
+})();
+</script>
+</body>
+</html>

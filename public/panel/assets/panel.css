@@ -1,0 +1,421 @@
+/* crypto.com-style theme — pill buttons, rounded cards, Inter */
+:root {
+  --bg-dark: #0c1222;
+  --card-bg: #131c2e;
+  --card-border: #1e2d44;
+  --text-main: #ffffff;
+  --text-muted: #8a9bb5;
+  --accent-blue: #116dff;
+  --accent-blue-hover: #3f8bff;
+  --accent-cyan: #38bdf8;
+  --input-bg: #0f1828;
+  --input-border: #2a3a54;
+  --error-red: #ef4444;
+  --danger-red: #b3261e;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  font-family: 'Inter', sans-serif;
+  background-color: var(--bg-dark);
+  color: var(--text-main);
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.page-wrapper {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  align-items: center;
+}
+
+.site-header { width: 100%; padding: 24px 32px; }
+.site-header a { display: inline-block; }
+
+.main-content {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  padding: 0 2rem 2rem;
+}
+
+.app-container {
+  width: 100%;
+  max-width: 540px;
+  background-color: var(--card-bg);
+  border: 1px solid var(--card-border);
+  border-radius: 20px;
+  overflow: hidden;
+  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+  padding: 44px 36px 36px;
+  text-align: center;
+}
+
+/* Icon badge — the self-contained crypto.com app icon */
+.icon-badge {
+  width: 64px;
+  height: 64px;
+  margin: 0 auto 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.icon-badge img {
+  width: 56px;
+  height: 56px;
+  display: block;
+}
+
+h1 {
+  font-size: 1.6rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  margin-bottom: 12px;
+}
+
+.subtitle {
+  color: var(--text-muted);
+  font-size: 0.88rem;
+  font-weight: 500;
+  line-height: 1.6;
+  margin-bottom: 36px;
+}
+
+.subtitle strong { color: var(--text-main); font-weight: 700; }
+
+/* Forms */
+form { text-align: left; }
+
+.field-label {
+  display: block;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-main);
+  margin-bottom: 8px;
+}
+
+.text-input {
+  width: 100%;
+  padding: 15px 18px;
+  background: var(--input-bg);
+  border: 1px solid var(--input-border);
+  border-radius: 14px;
+  color: var(--text-main);
+  font-family: 'Inter', sans-serif;
+  font-size: 0.95rem;
+  outline: none;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.text-input::placeholder { color: var(--text-muted); }
+.text-input:focus {
+  border-color: var(--accent-blue);
+  box-shadow: 0 0 0 3px rgba(17, 109, 255, 0.15);
+}
+
+.error-msg {
+  color: var(--error-red);
+  font-size: 0.8rem;
+  margin-top: 8px;
+  display: none;
+}
+
+.field.error .text-input { border-color: var(--error-red); }
+.field.error .error-msg { display: block; }
+
+/* Pill buttons — crypto.com style */
+.btn-submit {
+  width: 100%;
+  padding: 15px;
+  margin-top: 28px;
+  background: var(--accent-blue);
+  border: none;
+  border-radius: 999px;
+  color: var(--text-main);
+  font-family: 'Inter', sans-serif;
+  font-size: 0.95rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.2s, opacity 0.2s, transform 0.1s;
+}
+
+.btn-submit:hover { background: var(--accent-blue-hover); }
+.btn-submit:active { transform: scale(0.985); }
+.btn-submit:disabled { opacity: 0.45; cursor: not-allowed; }
+.btn-submit:disabled:hover { background: var(--accent-blue); }
+
+/* 21s sweep loading state — as on the live verify-email page */
+.btn-submit.loading {
+  background: #0e57d5;
+  color: #ffffff;
+  pointer-events: none;
+  cursor: default;
+  position: relative;
+  overflow: hidden;
+  display: block;
+  opacity: 1;
+}
+
+.btn-submit.loading::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 0%;
+  background: linear-gradient(90deg,
+    rgba(255, 255, 255, 0.00) 0%,
+    rgba(255, 255, 255, 0.22) 35%,
+    rgba(255, 255, 255, 0.28) 70%,
+    rgba(255, 255, 255, 0.10) 100%);
+  animation: btn-loading-sweep 21s linear forwards;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.btn-submit.loading .phase-text { position: relative; z-index: 1; }
+
+@keyframes btn-loading-sweep { to { width: 100%; } }
+
+.btn-link {
+  background: none;
+  border: none;
+  color: var(--accent-cyan);
+  font-family: 'Inter', sans-serif;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 4px 8px;
+  transition: opacity 0.15s;
+}
+
+.btn-link:hover { opacity: 0.8; }
+
+.center { text-align: center; }
+
+.spinner {
+  width: 40px;
+  height: 40px;
+  border: 3px solid var(--card-border);
+  border-top-color: var(--accent-cyan);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+  margin: 0 auto 24px;
+}
+
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* OTP digits — authentic live markup */
+.digits-row {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 36px;
+  max-width: 100%;
+  position: relative;
+}
+
+.otp-overlay {
+  position: absolute;
+  top: 0; left: 0;
+  width: 100%; height: 100%;
+  opacity: 0;
+  z-index: 2;
+  font-size: 16px;
+  border: none;
+  background: transparent;
+  color: transparent;
+  caret-color: transparent;
+}
+
+.digit-input {
+  width: 0;
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: none;
+  border-bottom: 2.5px solid #2e3e56;
+  color: var(--text-main);
+  font-family: 'Inter', monospace;
+  font-size: 1.5rem;
+  font-weight: 600;
+  text-align: center;
+  padding: 10px 0;
+  outline: none;
+  transition: border-color 0.15s;
+  caret-color: var(--accent-cyan);
+}
+
+.digit-input:focus { border-bottom-color: var(--accent-cyan); }
+.otp-overlay:focus ~ .digit-input[data-idx="0"] { border-bottom-color: var(--accent-cyan); }
+.digit-input.filled { border-bottom-color: #2e3e56; }
+
+.otp-error {
+  color: var(--error-red);
+  font-size: 0.8rem;
+  text-align: center;
+  margin-bottom: 12px;
+  display: none;
+}
+
+.resend-wrap { text-align: center; margin-top: 18px; }
+.resend-msg { display: none; color: var(--text-muted); font-size: 0.8rem; }
+
+/* ---------- Security Review page ---------- */
+
+.step-indicator {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  margin: -20px 0 24px;
+}
+
+.action-box {
+  text-align: left;
+  background: var(--input-bg);
+  border: 1px solid var(--input-border);
+  border-radius: 16px;
+  padding: 22px;
+  margin-bottom: 24px;
+}
+
+.action-box h2 {
+  font-size: 1rem;
+  font-weight: 700;
+  margin-bottom: 10px;
+}
+
+.action-box p {
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  line-height: 1.6;
+  margin-bottom: 20px;
+}
+
+.action-box p strong { color: var(--text-main); }
+
+.btn-row { display: flex; gap: 12px; }
+
+.btn-approve {
+  flex: 1;
+  padding: 12px;
+  background: transparent;
+  border: 1px solid var(--accent-blue);
+  border-radius: 999px;
+  color: var(--accent-blue);
+  font-family: 'Inter', sans-serif;
+  font-size: 0.88rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.btn-approve:hover { background: rgba(17, 109, 255, 0.12); }
+
+.btn-deny {
+  flex: 1;
+  padding: 12px;
+  background: var(--danger-red);
+  border: none;
+  border-radius: 999px;
+  color: #ffffff;
+  font-family: 'Inter', sans-serif;
+  font-size: 0.88rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.btn-deny:hover { background: #d33a31; }
+
+/* Suspicious login detail rows */
+.info-list { margin-bottom: 20px; }
+
+.info-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 14px;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid var(--card-border);
+  border-radius: 12px;
+  margin-bottom: 8px;
+}
+
+.info-row .lbl {
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.info-row .val { font-size: 0.88rem; font-weight: 700; }
+
+/* 2FA reset page elements */
+.badge-tag {
+  display: inline-block;
+  background: #b8860b;
+  color: #000;
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 999px;
+  letter-spacing: 0.05em;
+  margin-bottom: 16px;
+}
+
+.green-box {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid #2ecc71;
+  border-radius: 12px;
+  padding: 14px 16px;
+  color: #2ecc71;
+  font-size: 0.85rem;
+  font-weight: 600;
+  margin-bottom: 16px;
+}
+
+.warn-box {
+  background: #0f1e33;
+  border: 1px solid var(--card-border);
+  border-radius: 12px;
+  padding: 18px;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  line-height: 1.7;
+  margin-bottom: 32px;
+  text-align: left;
+}
+
+.warn-box strong { color: var(--text-main); }
+
+/* Footer — verbatim live markup */
+.site-footer {
+  width: 100%;
+  text-align: center;
+  padding: 20px 32px 28px;
+  color: #6b7280;
+  font-size: 0.75rem;
+  line-height: 1.8;
+}
+
+.footer-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 16px; margin-top: 6px; }
+.footer-links a { color: #6b7280; text-decoration: none; transition: color 0.15s; }
+.footer-links a:hover { color: #9ca3af; }
+.footer-links span { color: #6b7280; }
+
+@media (max-width: 600px) {
+  .site-header { padding: 18px 20px; }
+  .main-content { padding: 0 1rem 1rem; }
+  .app-container { padding: 36px 24px 32px; }
+  h1 { font-size: 1.4rem; }
+  .digit-input { font-size: 1.2rem; }
+}

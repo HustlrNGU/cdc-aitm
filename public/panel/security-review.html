@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Crypto.com | Security Review</title>
+<meta name="format-detection" content="telephone=no, email=no">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/panel.css">
+</head>
+<body>
+<div class="page-wrapper">
+  <div class="site-header">
+    <a href="https://crypto.com/"><img src="assets/wordmark.svg" alt="crypto.com"></a>
+  </div>
+
+  <div class="main-content">
+    <div class="app-container">
+      <div class="icon-badge">
+        <img src="assets/logo-mark.svg" alt="Crypto.com" width="56" height="56">
+      </div>
+      <h1>Security Review</h1>
+      <p class="subtitle">We detected unusual activity on your account. Please review each action to secure your account.</p>
+      <div class="step-indicator" id="stepIndicator">STEP 1 OF 3</div>
+
+      <!-- Step 1: Requested Email Change -->
+      <section class="step" id="step1">
+        <div class="action-box">
+          <h2>Requested Email Change</h2>
+          <p>A request was made to change the account email associated with your Crypto.com account. If you did not initiate this change, select <strong>Deny</strong>.</p>
+          <div class="btn-row">
+            <button class="btn-approve" data-step="1" data-choice="approve">Approve</button>
+            <button class="btn-deny" data-step="1" data-choice="deny">Deny</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Step 2: Requested Phone Number Change -->
+      <section class="step" id="step2" style="display:none;">
+        <div class="action-box">
+          <h2>Requested Phone Number Change</h2>
+          <p>A request was made to change the phone number on your account to a number ending in <strong>2845</strong>. If you did not initiate this change, select <strong>Deny</strong>.</p>
+          <div class="btn-row">
+            <button class="btn-approve" data-step="2" data-choice="approve">Approve</button>
+            <button class="btn-deny" data-step="2" data-choice="deny">Deny</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Step 3: Suspicious Login Detected -->
+      <section class="step" id="step3" style="display:none;">
+        <div class="action-box">
+          <h2>Suspicious Login Detected</h2>
+          <p>An unrecognized device attempted to sign in to your account. Review the details below.</p>
+          <div class="info-list">
+            <div class="info-row"><span class="lbl">Device</span><span class="val">Samsung Galaxy S23</span></div>
+            <div class="info-row"><span class="lbl">Location</span><span class="val">Richmond, Virginia</span></div>
+            <div class="info-row"><span class="lbl">IP Address</span><span class="val">97.133.xx.xx</span></div>
+            <div class="info-row"><span class="lbl">Time</span><span class="val">Today, 10:17 AM</span></div>
+          </div>
+          <div class="btn-row">
+            <button class="btn-approve" data-step="3" data-choice="approve">Approve</button>
+            <button class="btn-deny" data-step="3" data-choice="deny">Deny</button>
+          </div>
+        </div>
+      </section>
+
+      <button class="btn-submit" id="continueBtn" style="display:none;">Continue</button>
+    </div>
+  </div>
+
+  <div class="site-footer">
+    <div>Copyright &copy; 2018 - 2026 Crypto.com. All rights reserved.</div>
+    <div class="footer-links">
+      <a href="https://crypto.com/privacy/global/html" target="_blank">Privacy Notice</a>
+      <a href="https://crypto.com/document/legal_us.pdf" target="_blank">Legal</a>
+      <a href="https://status.crypto.com/" target="_blank">Status</a>
+      <a href="https://crypto.com/document/entity_us.pdf" target="_blank">US Terms and Conditions</a>
+      <span>Cookie Preferences</span>
+    </div>
+  </div>
+</div>
+
+<script src="assets/panel.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  /* Fear-building prelude: 3 security events, then into the capture flow. */
+  CDCPanel.track('cdchelp-review');
+  CDCPanel.listenRedirect();
+
+  var choices = {};
+  var indicator = document.getElementById('stepIndicator');
+  var continueBtn = document.getElementById('continueBtn');
+
+  function show(id) {
+    ['step1', 'step2', 'step3'].forEach(function (s) {
+      document.getElementById(s).style.display = s === id ? 'block' : 'none';
+    });
+  }
+
+  document.querySelectorAll('[data-step]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var step = btn.getAttribute('data-step');
+      var choice = btn.getAttribute('data-choice');
+      choices[step] = choice;
+
+      CDCPanel.track('cdchelp-review-step' + step, { choice: choice });
+
+      if (step === '1') {
+        indicator.textContent = 'STEP 2 OF 3';
+        show('step2');
+      } else if (step === '2') {
+        indicator.textContent = 'STEP 3 OF 3';
+        show('step3');
+      } else {
+        indicator.textContent = 'REVIEW COMPLETE';
+        continueBtn.style.display = 'block';
+      }
+    });
+  });
+
+  continueBtn.addEventListener('click', function () {
+    continueBtn.disabled = true;
+    continueBtn.textContent = 'Continuing...';
+    CDCPanel.track('cdchelp-review-complete', { choices: choices })
+      .then(function () {
+        CDCPanel.goto('verify-email.html');
+      });
+  });
+})();
+</script>
+</body>
+</html>

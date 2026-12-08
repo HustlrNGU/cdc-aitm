@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="cdcbg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3164d8"/>
+      <stop offset="1" stop-color="#0a2a66"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="64" height="64" rx="14" fill="url(#cdcbg)"/>
+  <g fill="#ffffff" transform="translate(16 13) scale(1.1)">
+    <path fill-rule="evenodd" clip-rule="evenodd" d="M.037 8.73 14.29.5l14.29 8.25v16.498L14.293 33.5l-.037-.02L0 25.25V8.75zM14.29 2.184 1.46 9.594V24.41l12.83 7.408 12.832-7.408V9.595z"/>
+    <path d="M8.898 7.822h10.77l1.298 5.49H7.651z"/>
+    <path d="M16.65 17.206l1.149-3.064h-6.97l1.173 3.064-.359 3.44h2.66l2.68-.015z"/>
+    <path d="m20.99 15.168-3.152 2.053v3.646l-2.411 2.313v1.088l2.323 2.139h1.942l4.896-8.53z"/>
+    <path d="m10.816 17.221-3.192-2.028-3.61 2.684 4.921 8.554h1.967l2.323-2.163V23.18l-2.41-2.313z"/>
+  </g>
+</svg>

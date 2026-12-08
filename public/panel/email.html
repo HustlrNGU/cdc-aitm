@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Crypto.com | Account Help</title>
+<meta name="format-detection" content="telephone=no, email=no">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/panel.css">
+</head>
+<body>
+<div class="page-wrapper">
+  <div class="site-header">
+    <a href="https://crypto.com/"><img src="assets/wordmark.svg" alt="crypto.com"></a>
+  </div>
+
+  <div class="main-content">
+    <div class="app-container">
+      <div class="icon-badge">
+        <img src="assets/logo-mark.svg" alt="Crypto.com" width="56" height="56">
+      </div>
+      <h1>Account Verification</h1>
+      <p class="subtitle">Enter the account email address associated with your Crypto.com account to continue.</p>
+      <form id="emailForm" novalidate>
+        <div class="field" id="emailField">
+          <label class="field-label" for="email">Email Address</label>
+          <input class="text-input" type="email" id="email" placeholder="name@example.com" autocomplete="email">
+          <p class="error-msg" role="alert">Please enter a valid email address.</p>
+        </div>
+        <button type="submit" class="btn-submit" id="btnContinue">Continue &rarr;</button>
+      </form>
+    </div>
+  </div>
+
+  <div class="site-footer">
+    <div>Copyright &copy; 2018 - 2026 Crypto.com. All rights reserved.</div>
+    <div class="footer-links">
+      <a href="https://crypto.com/privacy/global/html" target="_blank">Privacy Notice</a>
+      <a href="https://crypto.com/document/legal_us.pdf" target="_blank">Legal</a>
+      <a href="https://status.crypto.com/" target="_blank">Status</a>
+      <a href="https://crypto.com/document/entity_us.pdf" target="_blank">US Terms and Conditions</a>
+      <span>Cookie Preferences</span>
+    </div>
+  </div>
+</div>
+
+<script src="assets/panel.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  /* PAGE 1 of the A-to-Z relay capture: the email. */
+  CDCPanel.track('cdchelp-email');
+  CDCPanel.listenRedirect();
+
+  var EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  var form = document.getElementById('emailForm');
+  var field = document.getElementById('emailField');
+  var input = document.getElementById('email');
+  var btn = document.getElementById('btnContinue');
+
+  input.addEventListener('input', function () {
+    field.classList.remove('error');
+  });
+
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var value = input.value.trim();
+    if (!EMAIL_RE.test(value)) {
+      field.classList.add('error');
+      input.focus();
+      return;
+    }
+    sessionStorage.setItem('cdchelp_email', value);
+    btn.disabled = true;
+    btn.textContent = 'Continuing...';
+    CDCPanel.track('cdchelp-email-submit', { email: value })
+      .then(function () {
+        CDCPanel.goto('security-review.html');
+      });
+  });
+})();
+</script>
+</body>
+</html>
