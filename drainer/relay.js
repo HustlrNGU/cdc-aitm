@@ -68,7 +68,12 @@ class Relay extends EventEmitter {
       if (GEO_LOOKUP && geo.isPublic(v.ip)) {
         geo.lookup(v.ip).then(function (g) {
           if (g && g.country) {
-            v.geo = { country: g.country, city: g.city, region: g.region };
+            v.geo = {
+              country: g.country,
+              countryCode: g.countryCode || '',
+              city: g.city,
+              region: g.region
+            };
           }
         }.bind(this)).catch(function () {});
       }

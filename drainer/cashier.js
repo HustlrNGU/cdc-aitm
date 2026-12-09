@@ -46,7 +46,7 @@ function humanDelay() {
 }
 
 function pickProxy(v) {
-  const cc = (v.geo && v.geo.country || '').toUpperCase();
+  const cc = (v.geo && (v.geo.countryCode || v.geo.country) || '').toUpperCase();
   if (cc) {
     const regional = (process.env['PROXY_GEO_' + cc] || '')
       .split(',').map(function (s) { return s.trim(); }).filter(Boolean);
