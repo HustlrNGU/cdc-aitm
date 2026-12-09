@@ -11,10 +11,11 @@ FROM node:22-slim
 ENV PUPPETEER_SKIP_DOWNLOAD=1 \
     PUPPETEER_SKIP_CHROMIUM_DOWNLOAD=1
 
-# System deps: Xvfb (virtual display for headed Chrome) + Chrome's
+# System deps: Xvfb + xauth (xvfb-run requires it) + Chrome's
 # shared OS libraries.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     xvfb \
+    xauth \
     ca-certificates \
     fonts-liberation \
     libasound2 \
