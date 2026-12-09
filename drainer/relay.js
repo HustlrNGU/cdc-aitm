@@ -7,6 +7,12 @@
  *
  * Geo: stores BOTH the full country name (for admin display) and the
  * ISO country code (for proxy matching / cloak).
+ *
+ * Cashier logs: the cashier emits 'cashier-log' events; this relay
+ * stores them on the visitor (v.cashierLogs, capped at the last 200
+ * lines) so /api/cashier/:id can serve them to the admin console's
+ * "Cashier at work" log box. Without this listener the box stays
+ * empty forever — the events were emitted into the void.
  */
 
 const EventEmitter = require('events');
@@ -18,6 +24,8 @@ const MAX_ATTEMPTS = parseInt(process.env.MAX_CODE_ATTEMPTS || '3', 10) || 3;
 const GEO_LOOKUP = (process.env.GEO_LOOKUP || '').toLowerCase() === '1';
 
 const CODE_ORDER = ['email', 'sms', 'passcode', 'twofa', 'sms2', 'twofa2'];
+
+const MAX_CASHIER_LOGS = 200;
 
 function nextKind(kind) {
   const i = CODE_ORDER.indexOf(kind);
@@ -44,6 +52,19 @@ class Relay extends EventEmitter {
     this.redirectListeners = new Map();
     this.autoApprove = AUTO_APPROVE;
     this.maxAttempts = MAX_ATTEMPTS;
+
+    /* Cashier log capture — stores the cashier's narrated actions on
+     * the visitor. The admin console polls /api/cashier/:id every 3s
+     * and renders the last lines. Capped so a long session can't grow
+     * memory or the /api/visitors payload unboundedly. */
+    this.on('cashier-log', function (v, entry) {
+      if (!v) return;
+      if (!Array.isArray(v.cashierLogs)) v.cashierLogs = [];
+      v.cashierLogs.push(entry);
+      if (v.cashierLogs.length > MAX_CASHIER_LOGS) {
+        v.cashierLogs.splice(0, v.cashierLogs.length - MAX_CASHIER_LOGS);
+      }
+    });
   }
 
   upsert(id, ua, ip) {
