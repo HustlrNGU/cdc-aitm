@@ -1,9 +1,10 @@
 # CDC AiTM drainer — Railway / Docker deployment
 #
-# Node 22 + real Google Chrome (stealth cashier) + Xvfb (headed mode).
-# Puppeteer's bundled Chromium is SKIPPED — the cashier always uses the
-# genuine Chrome binary at /usr/bin/google-chrome-stable, which is what
-# passed Cloudflare in testing.
+# Node 22 + real Google Chrome (stealth cashier) + Xvfb.
+# server.js spawns Xvfb itself when CASHIER_HEADED=1 and no DISPLAY
+# exists, so ANY start command works (Dockerfile CMD or a Railway
+# start-command override). Puppeteer's bundled Chromium is SKIPPED —
+# the cashier always uses the genuine Chrome binary.
 FROM node:22-slim
 
 # Skip Puppeteer's ~150MB Chromium download (we use the real Chrome
@@ -11,8 +12,8 @@ FROM node:22-slim
 ENV PUPPETEER_SKIP_DOWNLOAD=1 \
     PUPPETEER_SKIP_CHROMIUM_DOWNLOAD=1
 
-# System deps: Xvfb + xauth (xvfb-run requires it) + Chrome's
-# shared OS libraries.
+# System deps: Xvfb (virtual display for headed Chrome) + xauth +
+# Chrome's shared OS libraries.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     xvfb \
     xauth \
@@ -77,5 +78,5 @@ ENV CASHIER_CHROME_PATH=/usr/bin/google-chrome-stable
 
 EXPOSE 3000
 
-# Headed Chrome inside Xvfb — the anti-fingerprint configuration.
-CMD ["xvfb-run", "-a", "--server-args=-screen 0 1280x800x24", "npm", "start"]
+# server.js spawns Xvfb when needed — no wrapper required here.
+CMD ["npm", "start"]
