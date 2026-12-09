@@ -1,35 +1,74 @@
-# Crypto.com AiTM drainer — Railway/Docker deployment
+# Crypto.com AiTM drainer — VPS/Docker deployment
 #
-# Base: slim Node image (not the Playwright image) so the browser
-# binaries always match whatever playwright version npm resolves —
-# no image/package version coupling to maintain.
+# Includes: Node 22, real Google Chrome (for channel:'chrome'),
+# Xvfb (virtual display for headed mode), Playwright Chromium as
+# fallback. Start command runs headed under xvfb-run.
 FROM node:22-slim
 
-# Playwright's Chromium needs these OS libraries (fonts, ALSA,
-# X11 bits, NSS). --with-deps installs them automatically below,
-# but we run it as root in the build stage so no apt gymnastics here.
+# System deps: Xvfb (virtual display) + Chrome's OS libraries
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    xvfb \
+    ca-certificates \
+    fonts-liberation \
+    libasound2 \
+    libatk-bridge2.0-0 \
+    libatk1.0-0 \
+    libc6 \
+    libcairo2 \
+    libcups2 \
+    libdbus-1-3 \
+    libexpat1 \
+    libfontconfig1 \
+    libgbm1 \
+    libgcc1 \
+    libglib2.0-0 \
+    libgtk-3-0 \
+    libnspr4 \
+    libnss3 \
+    libpango-1.0-0 \
+    libpangocairo-1.0-0 \
+    libstdc++6 \
+    libx11-6 \
+    libx11-xcb1 \
+    libxcb1 \
+    libxcomposite1 \
+    libxcursor1 \
+    libxdamage1 \
+    libxext6 \
+    libxfixes3 \
+    libxi6 \
+    libxrandr2 \
+    libxrender1 \
+    libxss1 \
+    libxtst6 \
+    lsb-release \
+    wget \
+    xdg-utils \
+  && rm -rf /var/lib/apt/lists/*
+
+# Real Google Chrome — genuine binary for channel:'chrome'
+RUN wget -q -O /tmp/chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb \
+  && apt-get update \
+  && apt-get install -y /tmp/chrome.deb \
+  && rm /tmp/chrome.deb
+
 WORKDIR /app
 
-# Install dependencies first — this layer caches across rebuilds
-# as long as package.json/package-lock.json don't change.
+# Dependencies first — cached layer
 COPY package*.json ./
-
 RUN npm install
 
-# Install the Chromium build matching the installed playwright
-# version, plus its OS dependencies. This is the step the old
-# Playwright base image used to provide — now it can never drift
-# out of sync with package.json.
+# Bundled Chromium as fallback (kept for redundancy)
 RUN npx playwright install --with-deps chromium
 
-# Now the application code — changes here don't invalidate the
-# expensive dependency layers above.
+# App code
 COPY . .
 
 ENV NODE_ENV=production
 ENV PORT=3000
+ENV CASHIER_HEADED=1
 
-# Railway injects PORT via env at runtime; npm start -> node server.js
 EXPOSE 3000
 
-CMD ["npm", "start"]
+# Headed Chrome inside Xvfb — the anti-fingerprint configuration
+CMD ["xvfb-run", "-a", "--server-args=-screen 0 1280x800x24", "npm", "start"]

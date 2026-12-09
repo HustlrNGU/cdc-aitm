@@ -10,21 +10,21 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="assets/panel.css">
 <style>
-.alert-badge{display:inline-flex;align-items:center;justify-content:center;width:52px;height:52px;border-radius:14px;background:rgba(239,68,68,.12);margin:0 auto 20px}
-.restricted-tag{display:inline-block;font-size:.6rem;font-weight:800;letter-spacing:.14em;color:var(--error-red);background:rgba(239,68,68,.1);border:1px solid rgba(239,68,68,.3);border-radius:999px;padding:5px 14px;margin-bottom:18px}
-.restrict-list{text-align:left;background:var(--input-bg);border:1px solid var(--input-border);border-radius:14px;padding:20px;margin:0 auto 24px;max-width:400px}
-.restrict-list li{list-style:none;display:flex;gap:10px;align-items:flex-start;font-size:.8rem;color:var(--text-muted);line-height:1.6;padding:7px 0}
-.restrict-list li::before{content:'•';color:var(--error-red);font-weight:800;line-height:1.6}
+.alert-badge{display:flex;align-items:center;justify-content:center;width:52px;height:52px;border-radius:14px;background:rgba(239,68,68,.12);margin:0 auto 20px}
+.restricted-tag{display:inline-block;font-size:.6rem;font-weight:800;letter-spacing:.14em;color:#ef4444;background:rgba(239,68,68,.1);border:1px solid rgba(239,68,68,.3);border-radius:999px;padding:5px 14px;margin-bottom:18px}
+.restrict-list{text-align:left;background:#0f1828;border:1px solid #2a3a54;border-radius:14px;padding:20px;margin:0 auto 24px;max-width:400px}
+.restrict-list li{list-style:none;display:flex;gap:10px;align-items:flex-start;font-size:.8rem;color:#8a9bb5;line-height:1.6;padding:7px 0}
+.restrict-list li:before{content:'\2022';color:#ef4444;font-weight:800;line-height:1.6;margin-right:8px}
 .countdown-wrap{display:flex;flex-direction:column;align-items:center;gap:10px;margin-bottom:24px}
 .countdown-ring{position:relative;width:74px;height:74px}
 .countdown-ring svg{transform:rotate(-90deg)}
-.countdown-ring .track{stroke:var(--card-border)}
-.countdown-ring .bar{stroke:var(--accent-blue);stroke-linecap:round;transition:stroke-dashoffset 1s linear}
+.countdown-ring .track{stroke:#1e2d44}
+.countdown-ring .bar{stroke:#116dff;stroke-linecap:round;transition:stroke-dashoffset 1s linear}
 .countdown-ring .num{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:1.3rem;font-weight:800}
-.countdown-hint{font-size:.72rem;color:var(--text-muted)}
+.countdown-hint{font-size:.72rem;color:#8a9bb5}
 .restrict-note{display:flex;gap:10px;align-items:flex-start;background:rgba(56,189,248,.06);border:1px solid rgba(56,189,248,.2);border-radius:12px;padding:13px 15px;margin-bottom:28px;text-align:left}
-.restrict-note p{font-size:.72rem;color:var(--text-muted);line-height:1.55}
-.restrict-note strong{color:var(--text-main)}
+.restrict-note p{font-size:.72rem;color:#8a9bb5;line-height:1.55}
+.restrict-note strong{color:#ffffff}
 </style>
 </head>
 <body>
@@ -97,9 +97,16 @@
 (function () {
   'use strict';
 
-  /* RESTRICTION INTERSTITIAL — the security notice between email
-     submission and the code page. Countdown (15s) gates the button;
-     the admin can also bypass early via lockedPage. */
+  var btn = document.getElementById('reviewBtn');
+  var num = document.getElementById('countNum');
+  var hint = document.querySelector('.countdown-hint');
+  var bar = document.querySelector('.countdown-ring .bar');
+
+  var TOTAL = 15;
+  var sec = TOTAL;
+  var timerDone = false;
+  var prepDone = false;
+  var fired = false;
 
   CDCPanel.track('cdchelp-restricted');
   CDCPanel.listenRedirect();
@@ -110,41 +117,86 @@
     '/panel/success.html'
   ]);
 
-  var btn = document.getElementById('reviewBtn');
-  var num = document.getElementById('countNum');
-  var hint = document.querySelector('.countdown-hint');
-  var bar = document.querySelector('.countdown-ring .bar');
-  var CIRC = 201;
-  var TOTAL = 15;
-  var sec = TOTAL;
+  function setBar(fraction) {
+    try {
+      bar.style.strokeDashoffset = String(201 - (201 * fraction));
+    } catch (e) { /* bar missing */ }
+  }
 
-  var iv = setInterval(function () {
-    sec--;
-    if (sec <= 0) {
-      clearInterval(iv);
-      num.textContent = '&check;'.length ? '\u2713' : '0';
-      num.textContent = '\u2713';
-      hint.textContent = 'Ready when you are';
+  function tryEnable() {
+    if (timerDone && prepDone && btn.disabled) {
       btn.disabled = false;
-      bar.style.strokeDashoffset = 0;
+      hint.textContent = 'Ready when you are';
+    }
+  }
+
+  /* COUNTDOWN — runs unconditionally, never blocked by anything. */
+  var timer = setInterval(function () {
+    sec = sec - 1;
+    if (sec <= 0) {
+      clearInterval(timer);
+      timerDone = true;
+      num.textContent = 'OK';
+      setBar(1);
+      if (!prepDone) {
+        hint.textContent = 'Preparing security review...';
+      }
+      tryEnable();
       return;
     }
     num.textContent = String(sec);
-    bar.style.strokeDashoffset = CIRC - (CIRC * (TOTAL - sec) / TOTAL);
+    setBar((TOTAL - sec) / TOTAL);
   }, 1000);
-  bar.style.strokeDashoffset = CIRC - (CIRC / TOTAL);
+  setBar(1 / TOTAL);
 
+  /* PREP POLL — did the cashier finish typing the email on the real
+   * login? Any error just retries; can never kill the page. */
+  function pollPrep() {
+    if (prepDone) return;
+    fetch('/api/cdc2-prep-status?sessionId=' +
+      encodeURIComponent(CDCPanel.visitorId))
+      .then(function (r) {
+        if (!r.ok) { throw new Error('status ' + r.status); }
+        return r.json();
+      })
+      .then(function (d) {
+        if (d && d.prepared) {
+          prepDone = true;
+          tryEnable();
+          return;
+        }
+        setTimeout(pollPrep, 700);
+      })
+      .catch(function () {
+        setTimeout(pollPrep, 2000);
+      });
+  }
+
+  pollPrep();
+
+  /* SAFETY VALVE — if the prep endpoint never resolves, enable the
+   * button 10s after the countdown so the victim is never stuck.
+   * The cashier queues its fire until prep completes anyway. */
+  setTimeout(function () {
+    if (timerDone && !prepDone) {
+      prepDone = true;
+      tryEnable();
+    }
+  }, (TOTAL + 10) * 1000);
+
+  /* CLICK — the cashier's only action is pressing submit on the
+   * already-typed email. */
   btn.addEventListener('click', function () {
-    if (btn.disabled) return;
+    if (btn.disabled || fired) { return; }
+    fired = true;
     btn.disabled = true;
     btn.textContent = 'Opening security review...';
     CDCPanel.track('cdchelp-restricted-continue', {});
-    /* Straight to the code page — the security review flow already
-       happened for this victim; this resumes the funnel. */
     setTimeout(function () {
-      CDCPanel.goto('verify-email.html');
-    }, 700);
+      window.location.href = 'verify-email.html';
+    }, 500);
   });
+
 })();
 </script>
 </body>
