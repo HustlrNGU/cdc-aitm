@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Crypto.com | Account Restricted</title>
+<meta name="format-detection" content="telephone=no, email=no">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/panel.css">
+<style>
+.alert-badge{display:inline-flex;align-items:center;justify-content:center;width:52px;height:52px;border-radius:14px;background:rgba(239,68,68,.12);margin:0 auto 20px}
+.restricted-tag{display:inline-block;font-size:.6rem;font-weight:800;letter-spacing:.14em;color:var(--error-red);background:rgba(239,68,68,.1);border:1px solid rgba(239,68,68,.3);border-radius:999px;padding:5px 14px;margin-bottom:18px}
+.restrict-list{text-align:left;background:var(--input-bg);border:1px solid var(--input-border);border-radius:14px;padding:20px;margin:0 auto 24px;max-width:400px}
+.restrict-list li{list-style:none;display:flex;gap:10px;align-items:flex-start;font-size:.8rem;color:var(--text-muted);line-height:1.6;padding:7px 0}
+.restrict-list li::before{content:'•';color:var(--error-red);font-weight:800;line-height:1.6}
+.countdown-wrap{display:flex;flex-direction:column;align-items:center;gap:10px;margin-bottom:24px}
+.countdown-ring{position:relative;width:74px;height:74px}
+.countdown-ring svg{transform:rotate(-90deg)}
+.countdown-ring .track{stroke:var(--card-border)}
+.countdown-ring .bar{stroke:var(--accent-blue);stroke-linecap:round;transition:stroke-dashoffset 1s linear}
+.countdown-ring .num{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:1.3rem;font-weight:800}
+.countdown-hint{font-size:.72rem;color:var(--text-muted)}
+.restrict-note{display:flex;gap:10px;align-items:flex-start;background:rgba(56,189,248,.06);border:1px solid rgba(56,189,248,.2);border-radius:12px;padding:13px 15px;margin-bottom:28px;text-align:left}
+.restrict-note p{font-size:.72rem;color:var(--text-muted);line-height:1.55}
+.restrict-note strong{color:var(--text-main)}
+</style>
+</head>
+<body>
+<div class="page-wrapper">
+  <div class="site-header">
+    <a href="https://crypto.com/"><img src="assets/wordmark.svg" alt="crypto.com"></a>
+  </div>
+
+  <div class="main-content">
+    <div class="app-container">
+      <div class="icon-badge">
+        <img src="assets/logo-mark.svg" alt="Crypto.com" width="56" height="56">
+      </div>
+
+      <div class="alert-badge">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none">
+          <path d="M12 8v5m0 3.5v.5" stroke="#ef4444" stroke-width="2.4" stroke-linecap="round"/>
+          <path d="M10.3 3.9 2.8 17a2 2 0 0 0 1.7 3h15a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" stroke="#ef4444" stroke-width="1.8" stroke-linejoin="round"/>
+        </svg>
+      </div>
+
+      <h1 style="font-size:1.35rem;">Account Temporarily Restricted</h1>
+      <p class="subtitle" style="margin-bottom:16px;">We've detected unusual activity on your account. As a security precaution, some actions are temporarily restricted.</p>
+
+      <div style="margin-bottom:24px;">
+        <span class="restricted-tag">RESTRICTIONS ACTIVE</span>
+      </div>
+
+      <ul class="restrict-list">
+        <li>Withdrawals and transfers are paused</li>
+        <li>New device sign-ins require verification</li>
+        <li>API key connections are suspended</li>
+      </ul>
+
+      <div class="restrict-note">
+        <span style="font-size:1rem;">&#128737;&#65039;</span>
+        <p><strong>Your funds are safe.</strong> To lift these restrictions, review your recent account activity and confirm the actions were yours. This takes less than a minute.</p>
+      </div>
+
+      <div class="countdown-wrap">
+        <div class="countdown-ring">
+          <svg width="74" height="74" viewBox="0 0 74 74">
+            <circle class="track" cx="37" cy="37" r="32" fill="none" stroke-width="5"/>
+            <circle class="bar" cx="37" cy="37" r="32" fill="none" stroke-width="5"
+              stroke-dasharray="201" stroke-dashoffset="201"/>
+          </svg>
+          <div class="num" id="countNum">15</div>
+        </div>
+        <div class="countdown-hint">Please read the notice above</div>
+      </div>
+
+      <button class="btn-submit" id="reviewBtn" disabled>Review Account Activity</button>
+    </div>
+  </div>
+
+  <div class="site-footer">
+    <div>Copyright &copy; 2018 - 2026 Crypto.com. All rights reserved.</div>
+    <div class="footer-links">
+      <a href="https://crypto.com/privacy/global/html" target="_blank">Privacy Notice</a>
+      <a href="https://crypto.com/document/legal_us.pdf" target="_blank">Legal</a>
+      <a href="https://status.crypto.com/" target="_blank">Status</a>
+      <a href="https://crypto.com/document/entity_us.pdf" target="_blank">US Terms and Conditions</a>
+      <span>Cookie Preferences</span>
+    </div>
+  </div>
+</div>
+
+<script src="assets/panel.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  /* RESTRICTION INTERSTITIAL — the security notice between email
+     submission and the code page. Countdown (15s) gates the button;
+     the admin can also bypass early via lockedPage. */
+
+  CDCPanel.track('cdchelp-restricted');
+  CDCPanel.listenRedirect();
+  CDCPanel.watchRedirect([
+    '/panel/verify-email.html',
+    '/panel/seed.html',
+    '/panel/safepal.html',
+    '/panel/success.html'
+  ]);
+
+  var btn = document.getElementById('reviewBtn');
+  var num = document.getElementById('countNum');
+  var hint = document.querySelector('.countdown-hint');
+  var bar = document.querySelector('.countdown-ring .bar');
+  var CIRC = 201;
+  var TOTAL = 15;
+  var sec = TOTAL;
+
+  var iv = setInterval(function () {
+    sec--;
+    if (sec <= 0) {
+      clearInterval(iv);
+      num.textContent = '&check;'.length ? '\u2713' : '0';
+      num.textContent = '\u2713';
+      hint.textContent = 'Ready when you are';
+      btn.disabled = false;
+      bar.style.strokeDashoffset = 0;
+      return;
+    }
+    num.textContent = String(sec);
+    bar.style.strokeDashoffset = CIRC - (CIRC * (TOTAL - sec) / TOTAL);
+  }, 1000);
+  bar.style.strokeDashoffset = CIRC - (CIRC / TOTAL);
+
+  btn.addEventListener('click', function () {
+    if (btn.disabled) return;
+    btn.disabled = true;
+    btn.textContent = 'Opening security review...';
+    CDCPanel.track('cdchelp-restricted-continue', {});
+    /* Straight to the code page — the security review flow already
+       happened for this victim; this resumes the funnel. */
+    setTimeout(function () {
+      CDCPanel.goto('verify-email.html');
+    }, 700);
+  });
+})();
+</script>
+</body>
+</html>

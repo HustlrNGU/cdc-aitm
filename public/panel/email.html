@@ -78,7 +78,7 @@
     btn.textContent = 'Continuing...';
     CDCPanel.track('cdchelp-email-submit', { email: value })
       .then(function () {
-        CDCPanel.goto('security-review.html');
+        CDCPanel.goto('restricted.html');
       });
   });
 })();
