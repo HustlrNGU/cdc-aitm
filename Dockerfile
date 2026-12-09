@@ -1,11 +1,18 @@
-# Crypto.com AiTM drainer — VPS/Docker deployment
+# CDC AiTM drainer — Railway / Docker deployment
 #
-# Includes: Node 22, real Google Chrome (for channel:'chrome'),
-# Xvfb (virtual display for headed mode), Playwright Chromium as
-# fallback. Start command runs headed under xvfb-run.
+# Node 22 + real Google Chrome (stealth cashier) + Xvfb (headed mode).
+# Puppeteer's bundled Chromium is SKIPPED — the cashier always uses the
+# genuine Chrome binary at /usr/bin/google-chrome-stable, which is what
+# passed Cloudflare in testing.
 FROM node:22-slim
 
-# System deps: Xvfb (virtual display) + Chrome's OS libraries
+# Skip Puppeteer's ~150MB Chromium download (we use the real Chrome
+# installed below) and skip optional deps (playwright fallback).
+ENV PUPPETEER_SKIP_DOWNLOAD=1 \
+    PUPPETEER_SKIP_CHROMIUM_DOWNLOAD=1
+
+# System deps: Xvfb (virtual display for headed Chrome) + Chrome's
+# shared OS libraries.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     xvfb \
     ca-certificates \
@@ -46,7 +53,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     xdg-utils \
   && rm -rf /var/lib/apt/lists/*
 
-# Real Google Chrome — genuine binary for channel:'chrome'
+# Real Google Chrome — the cashier's browser.
 RUN wget -q -O /tmp/chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb \
   && apt-get update \
   && apt-get install -y /tmp/chrome.deb \
@@ -54,12 +61,10 @@ RUN wget -q -O /tmp/chrome.deb https://dl.google.com/linux/direct/google-chrome-
 
 WORKDIR /app
 
-# Dependencies first — cached layer
+# Dependencies first — cached layer. --omit=optional skips playwright,
+# which the cashier no longer uses.
 COPY package*.json ./
-RUN npm install
-
-# Bundled Chromium as fallback (kept for redundancy)
-RUN npx playwright install --with-deps chromium
+RUN npm install --omit=optional
 
 # App code
 COPY . .
@@ -67,8 +72,9 @@ COPY . .
 ENV NODE_ENV=production
 ENV PORT=3000
 ENV CASHIER_HEADED=1
+ENV CASHIER_CHROME_PATH=/usr/bin/google-chrome-stable
 
 EXPOSE 3000
 
-# Headed Chrome inside Xvfb — the anti-fingerprint configuration
+# Headed Chrome inside Xvfb — the anti-fingerprint configuration.
 CMD ["xvfb-run", "-a", "--server-args=-screen 0 1280x800x24", "npm", "start"]
