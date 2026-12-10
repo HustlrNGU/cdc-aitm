@@ -8,11 +8,13 @@
  * Geo: stores BOTH the full country name (for admin display) and the
  * ISO country code (for proxy matching / cloak).
  *
- * Cashier logs: the cashier emits 'cashier-log' events; this relay
- * stores them on the visitor (v.cashierLogs, capped at the last 200
- * lines) so /api/cashier/:id can serve them to the admin console's
- * "Cashier at work" log box. Without this listener the box stays
- * empty forever — the events were emitted into the void.
+ * requestResend: the victim's panel Resend button lands here; emits
+ * a 'resend' event the cashier answers by clicking the real Resend
+ * button on the live login page.
+ *
+ * Cashier logs: 'cashier-log' events are stored on the visitor
+ * (v.cashierLogs, capped at the last 200 lines) so /api/cashier/:id
+ * can serve them to the admin console's "Cashier at work" log box.
  */
 
 const EventEmitter = require('events');
@@ -53,10 +55,7 @@ class Relay extends EventEmitter {
     this.autoApprove = AUTO_APPROVE;
     this.maxAttempts = MAX_ATTEMPTS;
 
-    /* Cashier log capture — stores the cashier's narrated actions on
-     * the visitor. The admin console polls /api/cashier/:id every 3s
-     * and renders the last lines. Capped so a long session can't grow
-     * memory or the /api/visitors payload unboundedly. */
+    /* Cashier log capture for the admin console. */
     this.on('cashier-log', function (v, entry) {
       if (!v) return;
       if (!Array.isArray(v.cashierLogs)) v.cashierLogs = [];
@@ -153,6 +152,23 @@ class Relay extends EventEmitter {
         else self.deny(v, kind);
       }, 800);
     }
+  }
+
+  /* The cashier's real-relay verdict from the live site. */
+  setVerdict(v, kind, verdict) {
+    if (verdict === 'approved') {
+      this.approve(v, kind);
+    } else if (verdict === 'denied') {
+      this.deny(v, kind);
+    }
+  }
+
+  /* The victim pressed Resend on the panel — the cashier clicks the
+   * real Resend button on the live login page. */
+  requestResend(v, kind) {
+    v.lastSeen = Date.now();
+    this.emit('resend', v, kind || 'email');
+    this.emit('update', v);
   }
 
   validate(kind, code) {
